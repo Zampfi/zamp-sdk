@@ -9,7 +9,7 @@
   `policy_result_id`, or seen on the code-executor host (which waits for approval server-side), raises a plain
   `RuntimeError`.
 - **Added: `zamp_sdk.Checkpoint`** makes a script resumable across those re-runs: `once(step, fn)`, `value(step, fn)`
-  and `clear()`, backed by an atomically written JSON file keyed by `ZAMP_RERUN_CHAIN_ID` (else `ZAMP_TOOL_CALL_ID`). With no key at all it logs a warning and runs without resuming.
+  and `clear()`, backed by an atomically written JSON file in `~/.agent/checkpoints/` (writable on versioned homes, unlike the working directory; an unwritable directory raises in the constructor, before any step runs) keyed by `ZAMP_RERUN_CHAIN_ID` (else `ZAMP_TOOL_CALL_ID`). With no key at all it logs a warning and runs without resuming.
 - **`text_input`, `select_one` and `multiple_choice` take `file_path=`**, an absolute path sent with the
   question so the user can open the file from the card. Without it the request is unchanged; a path that is not
   absolute raises `ValueError`.
