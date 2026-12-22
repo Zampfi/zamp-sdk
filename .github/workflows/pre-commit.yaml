@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# The Python SDK lives in python/; every shell step runs there. pre-commit itself
+# moves to the repository root and reads the root .pre-commit-config.yaml.
+defaults:
+  run:
+    working-directory: python
+
 jobs:
   pre-commit:
     name: Pre-commit checks
@@ -30,7 +36,7 @@ jobs:
         id: cached-poetry-dependencies
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .venv
+          path: python/.venv
           key: venv-${{ runner.os }}-${{ hashFiles('**/poetry.lock') }}
 
       - name: Install dependencies
