@@ -1,0 +1,963 @@
+{
+ "about": "Conformance cases shared by the Python and the Go SDK; format in ../README.md. Runners: conformance/run_python.py and go/conformance/conformance_test.go.",
+ "cases": [
+  {
+   "name": "inline_completed",
+   "call": {
+    "kind": "action",
+    "action": "echo",
+    "params": {
+     "x": 1,
+     "y": [
+      1.5,
+      "é"
+     ]
+    },
+    "mode": "INLINE",
+    "summary": "Echo",
+    "start_to_close_seconds": 5
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": {
+       "y": 2
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "echo",
+       "params": {
+        "x": 1,
+        "y": [
+         1.5,
+         "é"
+        ]
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Echo",
+       "start_to_close_timeout_seconds": 5.0,
+       "execution_mode": "INLINE"
+      },
+      "headers": {
+       "Authorization": "Bearer conformance-token"
+      }
+     }
+    ],
+    "result": {
+     "y": 2
+    }
+   }
+  },
+  {
+   "name": "durable_post_then_poll",
+   "call": {
+    "kind": "action",
+    "action": "slow",
+    "params": {}
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a2",
+      "status": "COMPLETED",
+      "result": [
+       1,
+       2
+      ],
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "slow",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       }
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/a2"
+     },
+     {
+      "method": "GET",
+      "path": "/actions/a2"
+     }
+    ],
+    "result": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "name": "sync_and_async_modes_are_durable_on_the_api_route",
+   "call": {
+    "kind": "action",
+    "action": "slow",
+    "params": {},
+    "mode": "ASYNC"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "slow",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       }
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/a2"
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "durable_post_5xx_is_retried",
+   "call": {
+    "kind": "action",
+    "action": "flaky",
+    "params": {}
+   },
+   "responses": [
+    {
+     "status": 503,
+     "body": {
+      "message": "busy"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a3",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a3",
+      "status": "COMPLETED",
+      "result": "ok",
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     },
+     {
+      "method": "POST",
+      "path": "/actions"
+     },
+     {
+      "method": "GET",
+      "path": "/actions/a3"
+     }
+    ],
+    "result": "ok"
+   }
+  },
+  {
+   "name": "poll_5xx_keeps_polling",
+   "call": {
+    "kind": "action",
+    "action": "flaky",
+    "params": {}
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a4",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 502,
+     "body": {}
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a4",
+      "status": "COMPLETED",
+      "result": {
+       "done": true
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     },
+     {
+      "method": "GET",
+      "path": "/actions/a4"
+     },
+     {
+      "method": "GET",
+      "path": "/actions/a4"
+     }
+    ],
+    "result": {
+     "done": true
+    }
+   }
+  },
+  {
+   "name": "http_4xx_carries_the_platform_message",
+   "call": {
+    "kind": "action",
+    "action": "nope",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 422,
+     "body": {
+      "message": "  INLINE is not enabled for nope "
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     }
+    ],
+    "error": "HTTP 422 from {base}/actions: INLINE is not enabled for nope"
+   }
+  },
+  {
+   "name": "http_4xx_without_a_message",
+   "call": {
+    "kind": "action",
+    "action": "nope",
+    "params": {}
+   },
+   "responses": [
+    {
+     "status": 404,
+     "body": {
+      "detail": "x"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     }
+    ],
+    "error": "HTTP 404 from {base}/actions"
+   }
+  },
+  {
+   "name": "inline_5xx_is_not_retried",
+   "call": {
+    "kind": "action",
+    "action": "once",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 500,
+     "body": {
+      "message": "down"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     }
+    ],
+    "error": "HTTP 500 from {base}/actions: down"
+   }
+  },
+  {
+   "name": "a_non_null_error_is_read_before_the_status",
+   "call": {
+    "kind": "action",
+    "action": "fails",
+    "params": {}
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a5",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a5",
+      "status": "FAILED",
+      "result": null,
+      "error": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     },
+     {
+      "method": "GET",
+      "path": "/actions/a5"
+     }
+    ],
+    "error": "boom"
+   }
+  },
+  {
+   "name": "an_error_object_reads_its_message",
+   "call": {
+    "kind": "action",
+    "action": "fails",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a6",
+      "status": "FAILED",
+      "error": {
+       "code": "resource_not_configured",
+       "message": "no dataset"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "error": "no dataset"
+   }
+  },
+  {
+   "name": "an_error_object_without_a_message_reads_as_python_repr",
+   "call": {
+    "kind": "action",
+    "action": "fails",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a6",
+      "status": "FAILED",
+      "error": {
+       "code": "x",
+       "n": 1,
+       "ok": false,
+       "v": null
+      }
+     }
+    }
+   ],
+   "expect": {
+    "error": "{'code': 'x', 'n': 1, 'ok': False, 'v': None}"
+   }
+  },
+  {
+   "name": "terminal_with_a_null_error_reads_None",
+   "call": {
+    "kind": "action",
+    "action": "slow",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a7",
+      "status": "TIMED_OUT",
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "error": "Action a7 TIMED_OUT: None"
+   }
+  },
+  {
+   "name": "terminal_without_an_error_reads_unknown_error",
+   "call": {
+    "kind": "action",
+    "action": "slow",
+    "params": {}
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a8",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a8",
+      "status": "CANCELED"
+     }
+    }
+   ],
+   "expect": {
+    "error": "Action a8 CANCELED: unknown error"
+   }
+  },
+  {
+   "name": "unexpected_status",
+   "call": {
+    "kind": "action",
+    "action": "odd",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a9",
+      "status": "PAUSED"
+     }
+    }
+   ],
+   "expect": {
+    "error": "Action a9 unexpected status: PAUSED"
+   }
+  },
+  {
+   "name": "a_data_key_reads_as_payload_so_the_id_is_missing",
+   "call": {
+    "kind": "action",
+    "action": "odd",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a10",
+      "status": "COMPLETED",
+      "data": {
+       "x": 1
+      }
+     }
+    }
+   ],
+   "expect": {
+    "error": "'id'"
+   }
+  },
+  {
+   "name": "approval_required_prints_the_marker_and_exits_43",
+   "call": {
+    "kind": "action",
+    "action": "pay",
+    "params": {
+     "amount": 5
+    },
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a11",
+      "status": "APPROVAL_REQUIRED",
+      "policy_result_id": "pr-1",
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     }
+    ],
+    "exit_code": 43,
+    "stdout_markers": [
+     "__ZAMP_SDK_TOOL_APPROVAL__ \\{\"policy_result_id\": \"pr-1\", \"action_name\": \"pay\"\\}"
+    ]
+   }
+  },
+  {
+   "name": "approval_while_polling_halts_too",
+   "call": {
+    "kind": "action",
+    "action": "pay",
+    "params": {}
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a12",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a12",
+      "status": "APPROVAL_REQUIRED",
+      "policy_result_id": "pr-2"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     },
+     {
+      "method": "GET",
+      "path": "/actions/a12"
+     }
+    ],
+    "exit_code": 43,
+    "stdout_markers": [
+     "__ZAMP_SDK_TOOL_APPROVAL__ \\{\"policy_result_id\": \"pr-2\", \"action_name\": \"pay\"\\}"
+    ]
+   }
+  },
+  {
+   "name": "approval_without_a_policy_result_id_is_an_error",
+   "call": {
+    "kind": "action",
+    "action": "pay",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a13",
+      "status": "APPROVAL_REQUIRED",
+      "policy_result_id": ""
+     }
+    }
+   ],
+   "expect": {
+    "error": "Action a13 APPROVAL_REQUIRED without a policy_result_id"
+   }
+  },
+  {
+   "name": "missing_token_is_a_key_error",
+   "call": {
+    "kind": "action",
+    "action": "x",
+    "params": {},
+    "explicit_credentials": false
+   },
+   "unset_env": [
+    "ZAMP_AUTH_TOKEN"
+   ],
+   "expect": {
+    "requests": [],
+    "error": "'ZAMP_AUTH_TOKEN'"
+   }
+  },
+  {
+   "name": "an_unknown_execution_host_is_refused",
+   "env": {
+    "ZAMP_SDK_EXECUTION_HOST": "Lambda"
+   },
+   "call": {
+    "kind": "action",
+    "action": "x",
+    "params": {}
+   },
+   "expect": {
+    "requests": [],
+    "error": "ZAMP_SDK_EXECUTION_HOST='Lambda' is not a known execution host (expected one of: actions_hub, api)"
+   }
+  },
+  {
+   "name": "run_headers_go_to_the_runs_deployment",
+   "env": {
+    "ZAMP_BRANCH_ID": "b1",
+    "ZAMP_DB_BRANCH_MODE": "copy",
+    "ZAMP_ENVIRONMENT": "dev",
+    "ZAMP_EVAL_TRIAL_ID": "t1",
+    "ZAMP_MOCK_CASE_ID": "c1",
+    "ZAMP_RERUN_CHAIN_ID": "chain-1"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a14",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "rerun_chain_id": "chain-1",
+       "execution_mode": "INLINE"
+      },
+      "headers": {
+       "X-BRANCH-ID": "b1",
+       "X-DB-BRANCH-MODE": "copy",
+       "X-ENVIRONMENT": "dev",
+       "X-EVAL-TRIAL-ID": "t1",
+       "X-MOCK-CASE-ID": "c1"
+      }
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "branch_mode_without_a_branch_is_not_sent",
+   "env": {
+    "ZAMP_DB_BRANCH_MODE": "copy",
+    "ZAMP_ENVIRONMENT": "dev"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a15",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "absent_headers": [
+       "X-BRANCH-ID",
+       "X-DB-BRANCH-MODE",
+       "X-ENVIRONMENT"
+      ]
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "no_run_context_to_another_deployment",
+   "ambient_base_url": "https://elsewhere.invalid",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_BRANCH_ID": "b1",
+    "ZAMP_MOCK_CASE_ID": "c1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a16",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      },
+      "absent_headers": [
+       "X-BRANCH-ID",
+       "X-MOCK-CASE-ID"
+      ]
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "channel_context_async_tool_and_retry_policy",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_TOOL_EXECUTION_MODE": "async"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {
+     "k": "v"
+    },
+    "mode": "INLINE",
+    "start_to_close_seconds": 90.5,
+    "retry_policy": {
+     "initial_interval_seconds": 1.5,
+     "maximum_attempts": 1,
+     "maximum_interval_seconds": 86403,
+     "backoff_coefficient": 2
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a17",
+      "status": "COMPLETED",
+      "result": {
+       "r": true
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {
+        "k": "v"
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT1.5S",
+        "maximum_attempts": 1,
+        "maximum_interval": "P1DT3S",
+        "backoff_coefficient": 2.0
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1",
+        "tool_execution_mode": "async"
+       },
+       "start_to_close_timeout_seconds": 90.5,
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": {
+     "r": true
+    }
+   }
+  },
+  {
+   "name": "a_partial_channel_context_is_not_sent",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a18",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": null
+   }
+  }
+ ]
+}

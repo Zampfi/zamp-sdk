@@ -1,0 +1,142 @@
+package pyjson
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode"
+)
+
+// Str is Python's str() of a JSON value as json.loads would have read it: a string as itself,
+// null as None, true as True, a number as int or float repr, a list or dict as its repr.
+func Str(raw json.RawMessage) string {
+	v, ok := decode(raw)
+	if !ok {
+		return string(bytes.TrimSpace(raw))
+	}
+	if s, isStr := v.(string); isStr {
+		return s
+	}
+	return repr(v)
+}
+
+// ordered is a JSON object with its key order.
+type ordered struct {
+	keys   []string
+	values map[string]any
+}
+
+func decode(raw json.RawMessage) (any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	v, err := readValue(dec)
+	return v, err == nil
+}
+
+func readValue(dec *json.Decoder) (any, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	d, isDelim := tok.(json.Delim)
+	if !isDelim {
+		return tok, nil
+	}
+	if d == '[' {
+		list := []any{}
+		for dec.More() {
+			v, err := readValue(dec)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, v)
+		}
+		_, err := dec.Token()
+		return list, err
+	}
+	obj := &ordered{values: map[string]any{}}
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		v, err := readValue(dec)
+		if err != nil {
+			return nil, err
+		}
+		key := k.(string)
+		if _, seen := obj.values[key]; !seen {
+			obj.keys = append(obj.keys, key)
+		}
+		obj.values[key] = v
+	}
+	_, err = dec.Token()
+	return obj, err
+}
+
+func repr(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "None"
+	case bool:
+		if x {
+			return "True"
+		}
+		return "False"
+	case json.Number:
+		return Number(string(x))
+	case string:
+		return ReprString(x)
+	case []any:
+		parts := make([]string, len(x))
+		for i, item := range x {
+			parts[i] = repr(item)
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case *ordered:
+		parts := make([]string, len(x.keys))
+		for i, k := range x.keys {
+			parts[i] = ReprString(k) + ": " + repr(x.values[k])
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	}
+	return fmt.Sprint(v)
+}
+
+// ReprString is Python's repr() of a str.
+func ReprString(s string) string {
+	quote := byte('\'')
+	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
+		quote = '"'
+	}
+	var b strings.Builder
+	b.WriteByte(quote)
+	for _, r := range s {
+		switch {
+		case r == rune(quote) || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case r < 0x7f:
+			b.WriteRune(r)
+		case unicode.IsPrint(r):
+			b.WriteRune(r)
+		case r <= 0xff:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case r <= 0xffff:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			fmt.Fprintf(&b, `\U%08x`, r)
+		}
+	}
+	b.WriteByte(quote)
+	return b.String()
+}

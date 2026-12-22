@@ -1,0 +1,257 @@
+// Package ztest is a stub Zamp platform for tests of code that uses the SDK: an HTTP server that
+// answers POST /actions and GET /actions/{id} from per-action handlers and records every
+// request, plus CaptureExit for code that halts the process (a call that needs approval).
+//
+//	p := ztest.New(t)
+//	p.Handle("agent_db_execute_sql", func(r ztest.Request) ztest.Reply {
+//		return ztest.OK(map[string]any{"results": []any{map[string]any{"rows": []any{}}}})
+//	})
+//	ctx := p.Context(context.Background())
+//
+// An INLINE request is answered in the POST response. Any other request gets {"id", "status":
+// "RUNNING"} and its handler's reply on the first GET /actions/{id}, as the platform's durable
+// path does. While a stub is open, the SDK's waits between polls and retries are skipped, so
+// tests using it must not run in parallel with other SDK tests.
+package ztest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/proc"
+	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
+)
+
+// Token is the bearer token the stub accepts and its contexts carry.
+const Token = "ztest-token"
+
+// Request is one request the stub received.
+type Request struct {
+	Method string
+	Path   string
+	Header http.Header
+	Body   map[string]any // the decoded JSON body (nil for a GET)
+	Action string         // the body's action_name (for a GET: the polled action's)
+	Params map[string]any // the body's params
+	Raw    []byte
+}
+
+// Reply is what the stub answers.
+type Reply struct {
+	HTTPStatus int
+	Body       any
+}
+
+// Handler answers one action call.
+type Handler func(r Request) Reply
+
+// OK is a completed action with result.
+func OK(result any) Reply {
+	return Reply{HTTPStatus: 200, Body: map[string]any{"status": core.ActionStatusCompleted, "result": result, "error": nil}}
+}
+
+// Failed is an action that ended FAILED. The platform's client reads a non-null error before the
+// status, so the call fails with message as its text.
+func Failed(message string) Reply {
+	return Reply{HTTPStatus: 200, Body: map[string]any{"status": core.ActionStatusFailed, "result": nil, "error": message}}
+}
+
+// HTTPError is a non-2xx answer with the platform's {"message": ...} body.
+func HTTPError(status int, message string) Reply {
+	return Reply{HTTPStatus: status, Body: map[string]any{"message": message}}
+}
+
+// Pantheon is the stub server.
+type Pantheon struct {
+	Server *httptest.Server
+	// Env is the run environment the stub's contexts expose (ZAMP_* variables). ZAMP_BASE_URL
+	// and ZAMP_AUTH_TOKEN are set to the server and Token.
+	Env map[string]string
+
+	mu           sync.Mutex
+	restoreSleep func()
+	handlers     map[string]Handler
+	requests     []Request
+	pending      map[string]Request
+	nextID       int
+}
+
+// New starts a stub, closed when the test ends.
+func New(t testing.TB) *Pantheon {
+	p := Start()
+	t.Cleanup(p.Close)
+	return p
+}
+
+// Start starts a stub outside a test (a demo, a local run); Close stops it.
+func Start() *Pantheon {
+	p := &Pantheon{handlers: map[string]Handler{}, pending: map[string]Request{}, Env: map[string]string{}}
+	p.Server = httptest.NewServer(http.HandlerFunc(p.serve))
+	p.Env[zampcontext.EnvBaseUrl] = p.Server.URL
+	p.Env[zampcontext.EnvAuthToken] = Token
+	p.restoreSleep = core.SetSleep(func(ctx context.Context, _ time.Duration) error { return ctx.Err() })
+	return p
+}
+
+// Close stops the stub and restores the SDK's waits.
+func (p *Pantheon) Close() {
+	p.restoreSleep()
+	p.Server.Close()
+}
+
+// Handle sets the handler of one action.
+func (p *Pantheon) Handle(action string, h Handler) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.handlers[action] = h
+}
+
+// Context returns ctx whose SDK calls read p.Env as the run environment.
+func (p *Pantheon) Context(ctx context.Context) context.Context {
+	return zampcontext.WithEnv(ctx, func(k string) string { p.mu.Lock(); defer p.mu.Unlock(); return p.Env[k] })
+}
+
+// Requests is every request received so far.
+func (p *Pantheon) Requests() []Request {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]Request(nil), p.requests...)
+}
+
+// Calls is the action names called (POSTs only), in order.
+func (p *Pantheon) Calls() []string {
+	var out []string
+	for _, r := range p.Requests() {
+		if r.Method == http.MethodPost {
+			out = append(out, r.Action)
+		}
+	}
+	return out
+}
+
+// Last is the last POST of action (ok false when there is none).
+func (p *Pantheon) Last(action string) (Request, bool) {
+	reqs := p.Requests()
+	for i := len(reqs) - 1; i >= 0; i-- {
+		if reqs[i].Method == http.MethodPost && reqs[i].Action == action {
+			return reqs[i], true
+		}
+	}
+	return Request{}, false
+}
+
+func (p *Pantheon) serve(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	req := Request{Method: r.Method, Path: r.URL.Path, Header: r.Header.Clone(), Raw: raw}
+	if len(raw) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		_ = dec.Decode(&req.Body)
+		req.Action, _ = req.Body["action_name"].(string)
+		req.Params, _ = req.Body["params"].(map[string]any)
+	}
+	if r.Header.Get("Authorization") != "Bearer "+Token {
+		p.record(req)
+		write(w, HTTPError(401, "invalid token"), "")
+		return
+	}
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/actions":
+		p.mu.Lock()
+		p.nextID++
+		id := fmt.Sprintf("act-%d", p.nextID)
+		h := p.handlers[req.Action]
+		p.mu.Unlock()
+		p.record(req)
+		if h == nil {
+			write(w, HTTPError(404, "no action named "+req.Action), "")
+			return
+		}
+		if req.Body["execution_mode"] == string(core.ExecutionModeInline) {
+			write(w, h(req), id)
+			return
+		}
+		p.mu.Lock()
+		p.pending[id] = req
+		p.mu.Unlock()
+		write(w, Reply{HTTPStatus: 200, Body: map[string]any{"status": core.ActionStatusRunning}}, id)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/actions/"):
+		id := strings.TrimPrefix(r.URL.Path, "/actions/")
+		p.mu.Lock()
+		call, ok := p.pending[id]
+		h := p.handlers[call.Action]
+		p.mu.Unlock()
+		req.Action = call.Action
+		p.record(req)
+		if !ok {
+			write(w, HTTPError(404, "no action "+id), "")
+			return
+		}
+		write(w, h(call), id)
+	default:
+		p.record(req)
+		write(w, HTTPError(404, "not found"), "")
+	}
+}
+
+func (p *Pantheon) record(r Request) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.requests = append(p.requests, r)
+}
+
+func write(w http.ResponseWriter, reply Reply, id string) {
+	body := reply.Body
+	if m, ok := body.(map[string]any); ok && id != "" {
+		if _, has := m["status"]; has {
+			copied := map[string]any{"id": id}
+			for k, v := range m {
+				copied[k] = v
+			}
+			body = copied
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(reply.HTTPStatus)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// Exit is what CaptureExit observed.
+type Exit struct {
+	Exited bool
+	Code   int
+	Stdout string
+}
+
+type exitSignal struct{ code int }
+
+// CaptureExit runs fn with the SDK's process exit and its stdout lines captured: code that halts
+// (a call that needs approval) returns here instead of ending the test binary. Not safe for
+// parallel tests.
+func CaptureExit(fn func()) (e Exit) {
+	var out bytes.Buffer
+	restore := proc.Replace(&out, func(code int) { panic(exitSignal{code}) })
+	defer func() {
+		restore()
+		e.Stdout = out.String()
+		if r := recover(); r != nil {
+			sig, ok := r.(exitSignal)
+			if !ok {
+				panic(r)
+			}
+			e.Exited, e.Code = true, sig.code
+		}
+	}()
+	fn()
+	return e
+}

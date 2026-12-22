@@ -7,6 +7,8 @@ on:
     paths:
       - "python/zamp_sdk/**"
       - "python/pyproject.toml"
+      # One version for both SDKs: a Go change is released too, under the next shared number.
+      - "go/**"
 
 env:
   ORG: Zampfi
@@ -86,11 +88,16 @@ jobs:
           git commit -m "Bump version to ${{ steps.bump.outputs.new_version }}"
           git push
 
-      - name: Create and push tag
+      # One version for both SDKs: X.Y.Z releases the Python SDK and go/vX.Y.Z the Go module in
+      # go/ (Go reads a module's versions from tags prefixed with its folder).
+      - name: Create and push tags
         id: tag
+        env:
+          VERSION: ${{ steps.bump.outputs.new_version }}
         run: |
-          git tag "${{ steps.bump.outputs.new_version }}"
-          git push origin "${{ steps.bump.outputs.new_version }}"
+          git tag "$VERSION"
+          git tag "go/v$VERSION"
+          git push origin "$VERSION" "go/v$VERSION"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   # Publishing lives here, not in a workflow_run listener: workflow_run matches the

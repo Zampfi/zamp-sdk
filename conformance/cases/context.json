@@ -1,0 +1,105 @@
+{
+ "about": "Conformance cases shared by the Python and the Go SDK; format in ../README.md. Runners: conformance/run_python.py and go/conformance/conformance_test.go.",
+ "cases": [
+  {
+   "name": "channel_context_resolves_all_six_or_none",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "task",
+    "ZAMP_CHANNEL_ID": "urn:uuid:6f9619ff-8b86-d011-b42d-00c04fc964ff",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1"
+   },
+   "call": {
+    "kind": "channel_context"
+   },
+   "expect": {
+    "result": {
+     "channel_type": "task",
+     "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+     "streaming_id": "s1",
+     "message_id": "m1",
+     "tool_call_id": "tc1",
+     "run_id": "r1"
+    }
+   }
+  },
+  {
+   "name": "uuid_forms_pydantic_refuses_are_no_context",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "{6f9619ff8b86d011b42d00c04fc964ff}",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1"
+   },
+   "call": {
+    "kind": "channel_context"
+   },
+   "expect": {
+    "result": null
+   }
+  },
+  {
+   "name": "a_simple_uuid_is_sent_hyphenated",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF8B86D011B42D00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1"
+   },
+   "call": {
+    "kind": "channel_context"
+   },
+   "expect": {
+    "result": {
+     "channel_type": "conversation",
+     "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+     "streaming_id": "s1",
+     "message_id": "m1",
+     "tool_call_id": "tc1",
+     "run_id": "r1"
+    }
+   }
+  },
+  {
+   "name": "an_invalid_channel_type_is_no_context",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "email",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1"
+   },
+   "call": {
+    "kind": "channel_context"
+   },
+   "expect": {
+    "result": null
+   }
+  },
+  {
+   "name": "an_invalid_tool_execution_mode_is_no_context",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_TOOL_EXECUTION_MODE": "later"
+   },
+   "call": {
+    "kind": "channel_context"
+   },
+   "expect": {
+    "result": null
+   }
+  }
+ ]
+}

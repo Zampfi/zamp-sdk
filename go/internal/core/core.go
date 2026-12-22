@@ -1,0 +1,577 @@
+// Package core runs one platform action over the Zamp API: the Python SDK's
+// ActionExecutor._execute_action, behind package actionexecutor.
+package core
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/proc"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
+	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
+)
+
+// Wire constants (spec/wire.yaml).
+const (
+	ActionsRoute                   = "/actions"
+	HeaderAuthorization            = "Authorization"
+	HeaderBranchID                 = "X-BRANCH-ID"
+	HeaderDBBranchMode             = "X-DB-BRANCH-MODE"
+	HeaderEnvironment              = "X-ENVIRONMENT"
+	HeaderEvalTrialID              = "X-EVAL-TRIAL-ID"
+	HeaderMockCaseID               = "X-MOCK-CASE-ID"
+	DefaultRequestTimeout          = 30 * time.Second
+	InlineServerDefaultTimeout     = 60 * time.Second
+	InlineResponseGrace            = 10 * time.Second
+	PollInitialInterval            = 100 * time.Millisecond
+	PollBackoffCoefficient         = 1.5
+	PollMaxInterval                = 30 * time.Second
+	PollTimeout                    = time.Hour
+	PostRetryInitialInterval       = time.Second
+	PostRetryBackoffCoefficient    = 2.0
+	PostRetryMaxInterval           = 30 * time.Second
+	PostRetryTimeout               = time.Hour
+	ToolApprovalMarker             = "__ZAMP_SDK_TOOL_APPROVAL__"
+	ToolApprovalExitCode           = 43
+	maxResponseBytes               = 64 << 20
+	DefaultRetryInitialInterval    = 30 * time.Second
+	DefaultRetryMaximumAttempts    = 3
+	DefaultRetryMaximumInterval    = 15 * time.Minute
+	DefaultRetryBackoffCoefficient = 1.5
+)
+
+// ActionStatus is where an action stands, as the platform reports it.
+type ActionStatus string
+
+const (
+	ActionStatusRunning          ActionStatus = "RUNNING"
+	ActionStatusCompleted        ActionStatus = "COMPLETED"
+	ActionStatusFailed           ActionStatus = "FAILED"
+	ActionStatusCanceled         ActionStatus = "CANCELED"
+	ActionStatusTerminated       ActionStatus = "TERMINATED"
+	ActionStatusTimedOut         ActionStatus = "TIMED_OUT"
+	ActionStatusApprovalRequired ActionStatus = "APPROVAL_REQUIRED"
+)
+
+// ExecutionMode is how the platform runs an action.
+type ExecutionMode string
+
+const (
+	ExecutionModeSync    ExecutionMode = "SYNC"
+	ExecutionModeAsync   ExecutionMode = "ASYNC"
+	ExecutionModeDurable ExecutionMode = "DURABLE"
+	ExecutionModeInline  ExecutionMode = "INLINE"
+)
+
+// RetryPolicy is the Temporal retry policy sent with every call.
+type RetryPolicy struct {
+	InitialInterval    time.Duration
+	MaximumAttempts    int
+	MaximumInterval    time.Duration
+	BackoffCoefficient float64
+}
+
+// DefaultRetryPolicy is RetryPolicy.default(): 3 attempts, 30 s, x1.5, at most 15 min apart.
+func DefaultRetryPolicy() RetryPolicy {
+	return RetryPolicy{InitialInterval: DefaultRetryInitialInterval, MaximumAttempts: DefaultRetryMaximumAttempts,
+		MaximumInterval: DefaultRetryMaximumInterval, BackoffCoefficient: DefaultRetryBackoffCoefficient}
+}
+
+// MarshalJSON writes what pydantic's model_dump(mode="json") writes: ISO 8601 durations.
+func (p RetryPolicy) MarshalJSON() ([]byte, error) {
+	return pyjson.Marshal(struct {
+		InitialInterval    string       `json:"initial_interval"`
+		MaximumAttempts    int          `json:"maximum_attempts"`
+		MaximumInterval    string       `json:"maximum_interval"`
+		BackoffCoefficient pyjson.Float `json:"backoff_coefficient"`
+	}{ISODuration(p.InitialInterval), p.MaximumAttempts, ISODuration(p.MaximumInterval), pyjson.Float(p.BackoffCoefficient)})
+}
+
+// ISODuration is pydantic's timedelta serialisation ("PT30S", "PT1M30S", "P1DT3S", "PT1.5S").
+func ISODuration(d time.Duration) string {
+	sign := ""
+	if d < 0 {
+		sign, d = "-", -d
+	}
+	days := int64(d / (24 * time.Hour))
+	d -= time.Duration(days) * 24 * time.Hour
+	h, m := int64(d/time.Hour), int64((d%time.Hour)/time.Minute)
+	s := float64(d%time.Minute) / float64(time.Second)
+	var b strings.Builder
+	b.WriteString(sign + "P")
+	if days > 0 {
+		fmt.Fprintf(&b, "%dD", days)
+	}
+	if h > 0 || m > 0 || s > 0 || days == 0 {
+		b.WriteString("T")
+		if h > 0 {
+			fmt.Fprintf(&b, "%dH", h)
+		}
+		if m > 0 {
+			fmt.Fprintf(&b, "%dM", m)
+		}
+		if s > 0 || (h == 0 && m == 0) {
+			b.WriteString(strconv.FormatFloat(s, 'f', -1, 64) + "S")
+		}
+	}
+	return b.String()
+}
+
+// Error kinds: the Python SDK's exception classes, so a message reads the same in both.
+const (
+	KindHttpClientError = "HttpClientError"
+	KindRuntimeError    = "RuntimeError"
+	KindTimeoutError    = "TimeoutError"
+	KindKeyError        = "KeyError"
+	KindValueError      = "ValueError"
+)
+
+// HttpClientError is a failed platform call; Message is the text the Python SDK raises with, and
+// Kind the exception class it raises: Go has one error type for all of them.
+type HttpClientError struct {
+	Kind         string
+	Message      string
+	StatusCode   int    // HTTP status; 0 without a response
+	ResponseBody string // the response body of an HTTP error
+	ActionId     string
+	ActionStatus ActionStatus // the action's terminal status
+	Err          error
+}
+
+func (e *HttpClientError) Error() string { return e.Message }
+func (e *HttpClientError) Unwrap() error { return e.Err }
+
+// ApprovalRequiredError: the platform refused the call until a person approves it. Package
+// actionexecutor halts the process on it (marker line, exit 43), as the Python SDK does.
+type ApprovalRequiredError struct {
+	ActionID       string
+	ActionName     string
+	PolicyResultID json.RawMessage
+}
+
+func (e *ApprovalRequiredError) Error() string {
+	return fmt.Sprintf("Action %s (%s) needs approval", e.ActionID, e.ActionName)
+}
+
+// MarkerLine is the stdout line the platform reads to learn which approval the halted run waits on.
+func (e *ApprovalRequiredError) MarkerLine() string {
+	payload, _ := pyjson.Reformat([]byte(fmt.Sprintf(`{"policy_result_id":%s,"action_name":%s}`,
+		e.PolicyResultID, pyjson.Quote(e.ActionName))))
+	return ToolApprovalMarker + " " + payload
+}
+
+// SdkConfig is where a call goes and with what identity.
+type SdkConfig struct {
+	BaseUrl   string
+	AuthToken string
+}
+
+// ResolveConfig is the explicit values, else ZAMP_BASE_URL / ZAMP_AUTH_TOKEN. A missing variable
+// is a KeyError naming it, as Python's os.environ[...] raises.
+func ResolveConfig(ctx context.Context, baseURL, token string) (SdkConfig, error) {
+	getenv := zampcontext.Env(ctx)
+	if baseURL == "" {
+		if baseURL = getenv(zampcontext.EnvBaseUrl); baseURL == "" {
+			return SdkConfig{}, &HttpClientError{Kind: KindKeyError, Message: pyjson.ReprString(zampcontext.EnvBaseUrl)}
+		}
+	}
+	if token == "" {
+		if token = getenv(zampcontext.EnvAuthToken); token == "" {
+			return SdkConfig{}, &HttpClientError{Kind: KindKeyError, Message: pyjson.ReprString(zampcontext.EnvAuthToken)}
+		}
+	}
+	return SdkConfig{BaseUrl: baseURL, AuthToken: token}, nil
+}
+
+// IsAmbientDeployment: cfg targets the deployment ZAMP_BASE_URL names (trailing slashes aside).
+// The ambient headers (branch, eval trial, mock case) never follow a call elsewhere. The channel
+// context goes in every request body, as in Python.
+func IsAmbientDeployment(ctx context.Context, cfg SdkConfig) bool {
+	ambient := strings.TrimRight(zampcontext.Env(ctx)(zampcontext.EnvBaseUrl), "/")
+	return ambient != "" && strings.TrimRight(cfg.BaseUrl, "/") == ambient
+}
+
+// CheckHost fails unless the process runs on the API host: the ActionsHub host is Pantheon's
+// Python worker, where actions dispatch in-process.
+func CheckHost(ctx context.Context) error {
+	host, err := zampcontext.CurrentExecutionHost(ctx)
+	if err != nil {
+		return &HttpClientError{Kind: KindValueError, Message: err.Error(), Err: err}
+	}
+	if host != zampcontext.ExecutionHostApi {
+		return &HttpClientError{Kind: KindValueError, Message: fmt.Sprintf("%s=%s: the Go SDK runs on the API host only; the ActionsHub host is Pantheon's Python worker", zampcontext.EnvExecutionHost, host)}
+	}
+	return nil
+}
+
+// Request is one action call.
+type Request struct {
+	Action         string
+	Params         any
+	Config         SdkConfig
+	ChannelContext *zampcontext.ChannelContext
+	Summary        *string
+	Mode           ExecutionMode
+	Retry          *RetryPolicy
+	StartToClose   time.Duration // 0: the platform default
+}
+
+type body struct {
+	ActionName          string                      `json:"action_name"`
+	Params              json.RawMessage             `json:"params"`
+	IsExternalAction    bool                        `json:"is_external_action"`
+	RetryPolicy         RetryPolicy                 `json:"retry_policy"`
+	ChannelContext      *zampcontext.ChannelContext `json:"channel_context,omitempty"`
+	Summary             *string                     `json:"summary,omitempty"`
+	StartToCloseSeconds *pyjson.Float               `json:"start_to_close_timeout_seconds,omitempty"`
+	RerunChainID        string                      `json:"rerun_chain_id,omitempty"`
+	ExecutionMode       ExecutionMode               `json:"execution_mode,omitempty"`
+}
+
+// Execute runs one action and returns its result as JSON ("null" when it has none).
+func Execute(ctx context.Context, req Request) (json.RawMessage, error) {
+	params, err := pyjson.Marshal(req.Params)
+	if err != nil {
+		return nil, fmt.Errorf("encoding the params of %s: %w", req.Action, err)
+	}
+	if string(params) == "null" {
+		params = json.RawMessage("{}")
+	}
+	retry := DefaultRetryPolicy()
+	if req.Retry != nil {
+		retry = *req.Retry
+	}
+	b := body{ActionName: req.Action, Params: params, IsExternalAction: true, RetryPolicy: retry,
+		ChannelContext: req.ChannelContext, Summary: req.Summary}
+	if req.StartToClose > 0 {
+		s := pyjson.Float(req.StartToClose.Seconds())
+		b.StartToCloseSeconds = &s
+	}
+	getenv := zampcontext.Env(ctx)
+	if chain := getenv(zampcontext.EnvRerunChainId); chain != "" {
+		b.RerunChainID = chain
+	} else {
+		b.RerunChainID = getenv(zampcontext.EnvToolCallId)
+	}
+	c := &client{baseURL: strings.TrimRight(req.Config.BaseUrl, "/"), header: http.Header{}}
+	c.header.Set(HeaderAuthorization, "Bearer "+req.Config.AuthToken)
+	if IsAmbientDeployment(ctx, req.Config) {
+		for k, v := range ambientRunHeaders(ctx) {
+			c.header.Set(k, v)
+		}
+	}
+	if req.Mode == ExecutionModeInline {
+		b.ExecutionMode = ExecutionModeInline
+		server := InlineServerDefaultTimeout
+		if req.StartToClose > 0 {
+			server = req.StartToClose
+		}
+		timeout := time.Duration(math.Ceil((server + InlineResponseGrace).Seconds())) * time.Second
+		// Never retried: a failed inline POST may already have run the action.
+		data, err := c.do(ctx, http.MethodPost, ActionsRoute, b, timeout)
+		if err != nil {
+			return nil, err
+		}
+		id, err := requiredString(data, "id")
+		if err != nil {
+			return nil, err
+		}
+		return resultOrError(data, id, req.Action)
+	}
+	data, err := c.postWithRetry(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	id, err := requiredString(data, "id")
+	if err != nil {
+		return nil, err
+	}
+	limit := PollTimeout
+	if req.StartToClose > limit {
+		limit = req.StartToClose
+	}
+	return c.poll(ctx, id, req.Action, limit)
+}
+
+// requiredString is data[key] as Python reads it: a missing key is KeyError, any value is used as
+// its str().
+func requiredString(data map[string]json.RawMessage, key string) (string, error) {
+	raw, ok := data[key]
+	if !ok {
+		return "", &HttpClientError{Kind: KindKeyError, Message: pyjson.ReprString(key)}
+	}
+	return pyjson.Str(raw), nil
+}
+
+func ambientRunHeaders(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	branch := zampcontext.CurrentBranchContext(ctx)
+	for field, header := range map[string]string{"branch_id": HeaderBranchID, "db_branch_mode": HeaderDBBranchMode, "environment": HeaderEnvironment} {
+		if v := branch[field]; v != "" {
+			out[header] = v
+		}
+	}
+	if v := zampcontext.CurrentEvalTrialId(ctx); v != "" {
+		out[HeaderEvalTrialID] = v
+	}
+	if v := zampcontext.CurrentMockCaseId(ctx); v != "" {
+		out[HeaderMockCaseID] = v
+	}
+	return out
+}
+
+// ── HTTP ──────────────────────────────────────────────────────────────────────────────────────
+
+var (
+	httpOnce   sync.Once
+	httpClient *http.Client
+	sleepMu    sync.Mutex
+	sleepFn    = realSleep
+)
+
+func sharedClient() *http.Client {
+	httpOnce.Do(func() {
+		// No proxy from the environment: the Python SDK's aiohttp session does not read one either.
+		httpClient = &http.Client{Transport: &http.Transport{
+			Proxy:               nil,
+			DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			ForceAttemptHTTP2:   true,
+			MaxIdleConnsPerHost: 8,
+			IdleConnTimeout:     90 * time.Second,
+			TLSHandshakeTimeout: 10 * time.Second,
+		}}
+	})
+	return httpClient
+}
+
+func realSleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// SetSleep replaces the wait between retries and polls (tests); it returns the restore func.
+func SetSleep(f func(context.Context, time.Duration) error) func() {
+	sleepMu.Lock()
+	defer sleepMu.Unlock()
+	prev := sleepFn
+	sleepFn = f
+	return func() { sleepMu.Lock(); sleepFn = prev; sleepMu.Unlock() }
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	sleepMu.Lock()
+	f := sleepFn
+	sleepMu.Unlock()
+	return f(ctx, d)
+}
+
+type client struct {
+	baseURL string
+	header  http.Header
+}
+
+// do is the Python HttpClient._request: a non-2xx status, or a 2xx body whose "error" is not
+// null, is an HttpClientError; a body with "data" (and no error) reads as {"payload": data}.
+func (c *client) do(ctx context.Context, method, route string, payload any, timeout time.Duration) (map[string]json.RawMessage, error) {
+	url := c.baseURL + "/" + strings.TrimLeft(route, "/")
+	var reader io.Reader
+	if payload != nil {
+		text, err := pyjson.Dumps(payload)
+		if err != nil {
+			return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), Err: err}
+		}
+		reader = strings.NewReader(text)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, url, reader)
+	if err != nil {
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), Err: err}
+	}
+	req.Header = c.header.Clone()
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := sharedClient().Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
+			// aiohttp raises a bare TimeoutError, whose text is empty.
+			return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Request timed out: ", Err: err}
+		}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), Err: err}
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), StatusCode: resp.StatusCode, Err: err}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+		msg := fmt.Sprintf("HTTP %d from %s", resp.StatusCode, url)
+		var top map[string]json.RawMessage
+		if json.Unmarshal(data, &top) == nil {
+			var m string
+			if json.Unmarshal(top["message"], &m) == nil && strings.TrimSpace(m) != "" {
+				msg += ": " + strings.TrimSpace(m)
+			}
+		}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: msg, StatusCode: resp.StatusCode, ResponseBody: string(data)}
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), StatusCode: resp.StatusCode, ResponseBody: string(data), Err: err}
+	}
+	if raw, ok := top["error"]; ok && !isNull(raw) {
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: errorText(raw), StatusCode: resp.StatusCode, ResponseBody: string(data)}
+	}
+	if raw, ok := top["data"]; ok {
+		return map[string]json.RawMessage{"payload": raw}, nil
+	}
+	return top, nil
+}
+
+// errorText is the Python client's reading of a non-null "error": an object's "message" (as
+// str() of whatever it holds), else str() of the value itself.
+func errorText(raw json.RawMessage) string {
+	var obj map[string]json.RawMessage
+	if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '{' && json.Unmarshal(t, &obj) == nil {
+		if m, ok := obj["message"]; ok {
+			return pyjson.Str(m)
+		}
+	}
+	return pyjson.Str(raw)
+}
+
+func isNull(raw json.RawMessage) bool {
+	t := bytes.TrimSpace(raw)
+	return len(t) == 0 || string(t) == "null"
+}
+
+func (c *client) postWithRetry(ctx context.Context, b body) (map[string]json.RawMessage, error) {
+	interval, elapsed := PostRetryInitialInterval, time.Duration(0)
+	for {
+		data, err := c.do(ctx, http.MethodPost, ActionsRoute, b, DefaultRequestTimeout)
+		if err == nil {
+			return data, nil
+		}
+		var pe *HttpClientError
+		if !errors.As(err, &pe) || pe.StatusCode < 500 || elapsed >= PostRetryTimeout {
+			return nil, err
+		}
+		if serr := sleep(ctx, interval); serr != nil {
+			return nil, serr
+		}
+		elapsed += interval
+		interval = minDuration(time.Duration(float64(interval)*PostRetryBackoffCoefficient), PostRetryMaxInterval)
+	}
+}
+
+func (c *client) poll(ctx context.Context, id, action string, limit time.Duration) (json.RawMessage, error) {
+	interval, elapsed := PollInitialInterval, time.Duration(0)
+	for elapsed < limit {
+		if err := sleep(ctx, interval); err != nil {
+			return nil, err
+		}
+		elapsed += interval
+		data, err := c.do(ctx, http.MethodGet, ActionsRoute+"/"+id, nil, DefaultRequestTimeout)
+		if err != nil {
+			var pe *HttpClientError
+			if errors.As(err, &pe) && pe.StatusCode >= 500 {
+				interval = minDuration(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
+				continue
+			}
+			return nil, err
+		}
+		status, err := requiredString(data, "status")
+		if err != nil {
+			return nil, err
+		}
+		if ActionStatus(status) != ActionStatusRunning || string(bytes.TrimSpace(data["status"]))[0] != '"' {
+			return resultOrError(data, id, action)
+		}
+		interval = minDuration(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
+	}
+	return nil, &HttpClientError{Kind: KindTimeoutError, ActionId: id,
+		Message: fmt.Sprintf("Action %s did not complete within %ss", id, pyjson.FloatRepr(limit.Seconds()))}
+}
+
+// resultOrError is the Python SDK's _result_or_raise.
+func resultOrError(data map[string]json.RawMessage, id, action string) (json.RawMessage, error) {
+	text, err := requiredString(data, "status")
+	if err != nil {
+		return nil, err
+	}
+	status := ActionStatus(text)
+	if t := bytes.TrimSpace(data["status"]); len(t) == 0 || t[0] != '"' {
+		status = "\x00" + status // not a string: no status compares equal to it
+	}
+	switch status {
+	case ActionStatusCompleted:
+		if raw, ok := data["result"]; ok {
+			return raw, nil
+		}
+		return json.RawMessage("null"), nil
+	case ActionStatusApprovalRequired:
+		policy, ok := data["policy_result_id"]
+		if !ok || !truthy(policy) {
+			return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status,
+				Message: fmt.Sprintf("Action %s APPROVAL_REQUIRED without a policy_result_id", id)}
+		}
+		return nil, &ApprovalRequiredError{ActionID: id, ActionName: action, PolicyResultID: policy}
+	case ActionStatusFailed, ActionStatusCanceled, ActionStatusTerminated, ActionStatusTimedOut:
+		// data.get('error', 'unknown error'): a present null prints as None (a non-null error was
+		// already raised by the client).
+		text = "unknown error"
+		if raw, ok := data["error"]; ok {
+			text = pyjson.Str(raw)
+		}
+		return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status,
+			Message: fmt.Sprintf("Action %s %s: %s", id, status, text)}
+	}
+	return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: ActionStatus(strings.TrimPrefix(string(status), "\x00")),
+		Message: fmt.Sprintf("Action %s unexpected status: %s", id, pyjson.Str(data["status"]))}
+}
+
+// truthy is Python's bool() of a JSON value.
+func truthy(raw json.RawMessage) bool {
+	switch t := string(bytes.TrimSpace(raw)); t {
+	case "", "null", "false", `""`, "0", "[]", "{}":
+		return false
+	default:
+		if f, err := strconv.ParseFloat(t, 64); err == nil {
+			return f != 0
+		}
+		return !(strings.HasPrefix(t, "{") && strings.TrimSpace(t[1:len(t)-1]) == "") &&
+			!(strings.HasPrefix(t, "[") && strings.TrimSpace(t[1:len(t)-1]) == "")
+	}
+}
+
+func minDuration(a, b time.Duration) time.Duration {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// HaltForApproval stops the process: the marker line on stdout, then exit 43. The platform runs
+// the code again from the top once a person approves the call.
+func HaltForApproval(e *ApprovalRequiredError) {
+	proc.Println(e.MarkerLine())
+	proc.Exit(ToolApprovalExitCode)
+}
