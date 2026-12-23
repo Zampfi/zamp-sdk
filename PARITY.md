@@ -1,12 +1,14 @@
 # Parity of the Python and the Go SDK
 
 One row per public feature. `tools/parity_check.py` fails CI when a name below does not exist, or when a
-public Python name (the `__all__` of `zamp_sdk` and of each `zamp_sdk.<package>`) or an exported Go
-identifier of a public package is in no row. A change to either SDK updates this table in the same pull
-request. Python names drop the `zamp_sdk.` prefix; Go names are written as code writes them,
+public Python name (the `__all__` of `zamp_sdk` and of each `zamp_sdk.<package>`, and the functions and
+classes of a module a package exports, such as `db.datasets`) or an exported Go identifier of a public
+package is in no row. It checks names only: a new keyword argument or method is carried across by the pull
+request's author and reviewer. A change to either SDK updates this table in the same pull request. Python names drop the `zamp_sdk.` prefix; Go names are written as code writes them,
 `package.Name` (`datasets` is in `go/db/datasets`, every other package in the folder of its name; the
 module root is `zamp`). A Go name is Python's name in Go's spelling (the rule is in `AGENTS.md`). How
-each Go form differs from Python's, and the Python quirks Go copies, are in the package docs.
+each Go form differs from Python's, and the Python quirks Go copies, are in the package docs; the
+differences a caller can meet are listed in `go/README.md`.
 
 Go has the modules Go code needs today: action calls, datasets, the run context and the version. A module
 in both languages changes in both in the same pull request. `Python only: no Go code needs it yet` marks a

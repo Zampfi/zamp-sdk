@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -433,4 +434,4 @@ func run(ctx context.Context, raw json.RawMessage, baseURL string) (any, error) 
 	return nil, fmt.Errorf("unknown call kind %q", c.Kind)
 }
 
-func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
+func seconds(s float64) time.Duration { return time.Duration(math.Round(s * float64(time.Second))) }

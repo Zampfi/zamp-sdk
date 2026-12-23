@@ -4,11 +4,16 @@
 
 Fails (exit 1) when:
 - a name in the table does not exist in its SDK;
-- a public Python name (the __all__ of zamp_sdk and of each zamp_sdk.<package>) is in no row;
+- a public Python name is in no row: the __all__ of zamp_sdk and of each zamp_sdk.<package>, and,
+  where a package exports a module of its own (db exports datasets), that module's public
+  functions and classes;
 - an exported top-level Go identifier of a public package (go/, minus internal/, conformance/ and
   examples/) is in no row;
 - a row's status does not match its cells ("both" needs names on both sides, "Python only: <reason>"
   none on the Go side, "Go only: <reason>" none on the Python side).
+
+It checks names, not what they take: a new keyword argument, a new method, or a name moved to the
+wrong row passes. The shared cases in conformance/ are what hold behaviour together.
 
 Python names are written without the zamp_sdk prefix: `Checkpoint` (root), `context.ChannelContext`,
 `db.datasets.execute`. Go names are written as code writes them, `package.Name` (the module root is
@@ -80,8 +85,22 @@ def python_exists(name):
     return source is not None and parts[-1] in top_level_names(parse(source))
 
 
+def module_public(tree):
+    """A module's public names: its __all__, else the functions and classes it defines."""
+    return all_of(tree) or [
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        and not node.name.startswith("_")
+    ]
+
+
 def python_public():
-    """{qualified name: root re-export source} for every name in a first-level __all__."""
+    """{qualified name: root re-export source} for every name in a first-level __all__.
+
+    A package that exports one of its own modules (db exports datasets) also exports what that
+    module holds, so those names are public too.
+    """
     public = {}
     root_tree = parse(PY / "__init__.py")
     origin = {}
@@ -98,6 +117,12 @@ def python_public():
     for package in sorted(p for p in PY.iterdir() if (p / "__init__.py").exists()):
         for name in all_of(parse(package / "__init__.py")):
             public[f"{package.name}.{name}"] = f"zamp_sdk.{package.name}"
+            module = package / f"{name}.py"
+            if module.exists():
+                for inner in module_public(parse(module)):
+                    public[f"{package.name}.{name}.{inner}"] = (
+                        f"zamp_sdk.{package.name}"
+                    )
     return public
 
 

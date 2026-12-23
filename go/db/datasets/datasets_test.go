@@ -2,6 +2,7 @@ package datasets_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
 	"github.com/Zampfi/zamp-sdk/go/v2/db/datasets"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
 	"github.com/Zampfi/zamp-sdk/go/v2/ztest"
 )
 
@@ -229,5 +231,160 @@ func TestExpectedRowsInTheWrongPlaceIsRefused(t *testing.T) {
 	}
 	if sent != 0 {
 		t.Fatalf("a refused call must send nothing, sent %d", sent)
+	}
+}
+
+// A call the platform does not answer in time is a failed database call like any other (Python
+// raises AgentDbError); only the caller's own deadline or cancellation comes back as it is.
+func TestARequestTimeoutIsAnAgentDbError(t *testing.T) {
+	p := ztest.New(t)
+	release := make(chan struct{})
+	defer close(release)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { <-release; return ztest.OK(rows()) })
+	var asked []time.Duration
+	defer core.SetRequestTimeout(func(d time.Duration) time.Duration { asked = append(asked, d); return 50 * time.Millisecond })()
+	ctx := p.Context(context.Background())
+
+	_, err := datasets.Execute(ctx, datasets.S("UPDATE t SET v = 1"))
+	var e *datasets.AgentDbError
+	var pe *actionexecutor.HttpClientError
+	if !errors.As(err, &e) || !errors.As(err, &pe) || err.Error() != "Request timed out:" {
+		t.Fatalf("the SDK's own timeout: got %#v", err)
+	}
+	if len(asked) != 1 || asked[0] != 70*time.Second {
+		t.Fatalf("an INLINE call waits the platform's 60 s plus 10 s, got %v", asked)
+	}
+
+	short, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	if _, err = datasets.Execute(short, datasets.S("UPDATE t SET v = 1")); errors.As(err, &e) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the caller's deadline: got %#v", err)
+	}
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if _, err = datasets.Execute(stopped, datasets.S("UPDATE t SET v = 1")); errors.As(err, &e) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("the caller's cancellation: got %#v", err)
+	}
+}
+
+type blob []byte
+
+// A pointer to a time, a duration or bytes, and a named byte type, travel like the plain value.
+// Inside a list or a map they have no wire form, so the call is refused and nothing is sent.
+func TestArgumentsJSONCannotCarry(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows()) })
+	ctx := p.Context(context.Background())
+	raw, wait, at := []byte("hi"), 90*time.Second, time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	var noBytes *[]byte
+	var noWait *time.Duration
+	args := []any{&raw, blob("hi"), &wait, &at, noBytes, noWait, json.RawMessage(`{"a":1}`), []string{"a"}, []int{1}}
+	if _, err := datasets.Execute(ctx, datasets.S("SELECT 1", args...)); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := p.Last(datasets.ActionExecuteSql)
+	want := `"args": ["\\x6869", "\\x6869", "0 days 90 seconds 0 microseconds", "2026-12-21T10:00:00+00:00", null, null, {"a": 1}, ["a"], [1]]`
+	if !strings.Contains(string(r.Raw), want) {
+		t.Fatalf("body %s\nwant %s", r.Raw, want)
+	}
+
+	sent := len(p.Requests())
+	for _, bad := range []any{[][]byte{raw}, []time.Duration{wait}, []any{"a", raw}, map[string]any{"k": []any{wait}}, []*time.Duration{&wait}} {
+		_, err := datasets.Execute(ctx, datasets.S("SELECT $1, $2", 1, bad))
+		var e *datasets.AgentDbError
+		if !errors.As(err, &e) || !strings.Contains(err.Error(), "argument $2") {
+			t.Fatalf("%T: got %v", bad, err)
+		}
+		tx := datasets.Transaction()
+		tx.Add(datasets.S("SELECT 1"))
+		tx.Add(datasets.S("SELECT $1", bad))
+		if err := tx.Commit(ctx); !errors.As(err, &e) || !strings.Contains(err.Error(), "argument $1") {
+			t.Fatalf("transaction %T: got %v", bad, err)
+		}
+	}
+	if len(p.Requests()) != sent {
+		t.Fatal("a refused argument still sent a request")
+	}
+}
+
+func TestStreamRefusesAPageSizeBelowOne(t *testing.T) {
+	p := ztest.New(t)
+	ctx := p.Context(context.Background())
+	for _, n := range []int{0, -5} {
+		err := datasets.Stream(ctx, datasets.S("SELECT id FROM t"), func([]datasets.Row) error { return nil }, datasets.PageSize(n))
+		var e *datasets.AgentDbError
+		if !errors.As(err, &e) || len(p.Requests()) != 0 {
+			t.Fatalf("page size %d: got %v after %d requests", n, err, len(p.Requests()))
+		}
+	}
+}
+
+func TestDecodeRowsKeepsEveryDigit(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply {
+		return ztest.OK(rows(map[string]any{"id": json.Number("9007199254740993"), "meta": map[string]any{"n": json.Number("9007199254740993")}}))
+	})
+	got, err := datasets.Execute(p.Context(context.Background()), datasets.S("SELECT id, meta FROM t"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var typed []struct {
+		ID   int64          `json:"id"`
+		Meta map[string]any `json:"meta"`
+	}
+	if err := datasets.DecodeRows(got, &typed); err != nil || typed[0].ID != 9007199254740993 || fmt.Sprint(typed[0].Meta["n"]) != "9007199254740993" {
+		t.Fatalf("%+v %v", typed, err)
+	}
+}
+
+// Results answer the statements one for one. An answer with another number of results is an
+// error: the caller indexes Results with what Add returned, and a short list would panic there.
+func TestCommitRefusesAnAnswerWithTheWrongNumberOfResults(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply {
+		return ztest.OK(map[string]any{"results": []any{map[string]any{"rows": []any{}, "row_count": 1}}})
+	})
+	tx := datasets.Transaction()
+	tx.Add(datasets.S("UPDATE t SET v = 1"))
+	second := tx.Add(datasets.S("SELECT count(*) AS n FROM t"))
+	err := tx.Commit(p.Context(context.Background()))
+	var e *datasets.AgentDbError
+	if !errors.As(err, &e) || !strings.Contains(err.Error(), "1 results for 2 statements") {
+		t.Fatalf("got %v (second statement's index %d, results %d)", err, second, len(tx.Results))
+	}
+}
+
+// A zone whose offset has seconds (old local-time zones) keeps them, as Python's isoformat does:
+// cut to minutes, the value would name another instant.
+func TestATimeKeepsTheSecondsOfItsOffset(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows()) })
+	east := time.Date(1890, 1, 1, 12, 0, 0, 0, time.FixedZone("LMT", 19270))
+	west := time.Date(1890, 1, 1, 12, 0, 0, 123456000, time.FixedZone("LMT", -19270))
+	ist := time.Date(2026, 1, 1, 12, 0, 0, 0, time.FixedZone("IST", 19800))
+	if _, err := datasets.Execute(p.Context(context.Background()), datasets.S("SELECT $1, $2, $3", east, west, ist)); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := p.Last(datasets.ActionExecuteSql)
+	want := `"args": ["1890-01-01T12:00:00+05:21:10", "1890-01-01T12:00:00.123456-05:21:10", "2026-01-01T12:00:00+05:30"]`
+	if !strings.Contains(string(r.Raw), want) {
+		t.Fatalf("body %s\nwant %s", r.Raw, want)
+	}
+}
+
+// A database/sql value (sql.NullString, a UUID or decimal type with a Value method) is sent as the
+// value it hands a database, not as the struct it is.
+func TestArgumentsThatKnowTheirDatabaseValue(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows()) })
+	at := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	args := []any{sql.NullString{String: "open", Valid: true}, sql.NullString{}, sql.NullInt64{Int64: 7, Valid: true},
+		sql.NullTime{Time: at, Valid: true}, &sql.NullString{String: "p", Valid: true}}
+	if _, err := datasets.Execute(p.Context(context.Background()), datasets.S("SELECT 1", args...)); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := p.Last(datasets.ActionExecuteSql)
+	if want := `"args": ["open", null, 7, "2026-12-21T10:00:00+00:00", "p"]`; !strings.Contains(string(r.Raw), want) {
+		t.Fatalf("body %s\nwant %s", r.Raw, want)
 	}
 }

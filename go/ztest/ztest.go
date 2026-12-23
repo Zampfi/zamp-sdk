@@ -10,7 +10,8 @@
 //
 // An INLINE request is answered in the POST response. Any other request gets {"id", "status":
 // "RUNNING"} and its handler's reply on the first GET /actions/{id}, as the platform's durable
-// path does. While a stub is open, the SDK's waits between polls and retries are skipped, so
+// path does; a handler's HTTP error (HTTPError) is the answer to the POST itself, because the
+// platform refuses a request before any action exists. While a stub is open, the SDK's waits between polls and retries are skipped, so
 // tests using it must not run in parallel with other SDK tests.
 package ztest
 
@@ -52,7 +53,7 @@ type Reply struct {
 	Body       any
 }
 
-// Handler answers one action call.
+// Handler answers one action call. It runs once, when the call arrives.
 type Handler func(r Request) Reply
 
 // OK is a completed action with result.
@@ -82,8 +83,14 @@ type Pantheon struct {
 	restoreSleep func()
 	handlers     map[string]Handler
 	requests     []Request
-	pending      map[string]Request
+	pending      map[string]pendingCall
 	nextID       int
+}
+
+// pendingCall is an accepted durable call and the answer its first poll gets.
+type pendingCall struct {
+	request Request
+	reply   Reply
 }
 
 // New starts a stub, closed when the test ends.
@@ -95,7 +102,7 @@ func New(t testing.TB) *Pantheon {
 
 // Start starts a stub outside a test (a demo, a local run); Close stops it.
 func Start() *Pantheon {
-	p := &Pantheon{handlers: map[string]Handler{}, pending: map[string]Request{}, Env: map[string]string{}}
+	p := &Pantheon{handlers: map[string]Handler{}, pending: map[string]pendingCall{}, Env: map[string]string{}}
 	p.Server = httptest.NewServer(http.HandlerFunc(p.serve))
 	p.Env[zampcontext.EnvBaseUrl] = p.Server.URL
 	p.Env[zampcontext.EnvAuthToken] = Token
@@ -181,23 +188,27 @@ func (p *Pantheon) serve(w http.ResponseWriter, r *http.Request) {
 			write(w, h(req), id)
 			return
 		}
+		reply := h(req)
+		if reply.HTTPStatus >= 400 {
+			write(w, reply, "") // refused: no action was created, so there is nothing to poll
+			return
+		}
 		p.mu.Lock()
-		p.pending[id] = req
+		p.pending[id] = pendingCall{req, reply}
 		p.mu.Unlock()
 		write(w, Reply{HTTPStatus: 200, Body: map[string]any{"status": core.ActionStatusRunning}}, id)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/actions/"):
 		id := strings.TrimPrefix(r.URL.Path, "/actions/")
 		p.mu.Lock()
 		call, ok := p.pending[id]
-		h := p.handlers[call.Action]
 		p.mu.Unlock()
-		req.Action = call.Action
+		req.Action = call.request.Action
 		p.record(req)
 		if !ok {
 			write(w, HTTPError(404, "no action "+id), "")
 			return
 		}
-		write(w, h(call), id)
+		write(w, call.reply, id)
 	default:
 		p.record(req)
 		write(w, HTTPError(404, "not found"), "")

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -158,4 +159,25 @@ func equal(want, got any) bool {
 		return want == g
 	}
 	return reflect.DeepEqual(want, got)
+}
+
+// TestModulePathCarriesTheMajorVersion: both SDKs share one version (python/pyproject.toml), and
+// Go can fetch the tag go/vX.Y.Z only while the module path ends in /vX. A pull request that
+// moves the version to a new major changes the module path, and every import, with it.
+func TestModulePathCarriesTheMajorVersion(t *testing.T) {
+	find := func(file, pattern string) string {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(pattern).FindSubmatch(data)
+		if m == nil {
+			t.Fatalf("%s: nothing matches %s", file, pattern)
+		}
+		return string(m[1])
+	}
+	major := find(filepath.Join("..", "python", "pyproject.toml"), `(?m)^version = "(\d+)\.`)
+	if module := find("go.mod", `(?m)^module (\S+)`); !strings.HasSuffix(module, "/v"+major) {
+		t.Fatalf("the version's major is %s but the module path is %s: Go could not fetch the tag go/v%s.x.y", major, module, major)
+	}
 }

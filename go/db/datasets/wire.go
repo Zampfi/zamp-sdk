@@ -1,10 +1,15 @@
 package datasets
 
 import (
+	"bytes"
+	"database/sql/driver"
+	"encoding"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"time"
 )
 
@@ -16,34 +21,121 @@ import (
 //   - time.Duration  -> an interval ("0 days 90 seconds 0 microseconds")
 //   - []byte         -> bytea hex ("\\x6869")
 //
+// A pointer to one of these (nil is NULL) and a named byte-slice type travel the same way, and a
+// value with a database/sql Value method travels as that value.
 // Everything else travels as its JSON value. Pass jsonb values as a JSON string (what
 // SQLAlchemy's JSON bind processor sends), e.g. string(json.Marshal(v)).
-func toWire(v any) any {
+//
+// Inside a list or a map, bytes and durations have no wire form: JSON would carry base64 and
+// nanoseconds, which Postgres reads as other values. That is an error, as it is in Python.
+func toWire(v any) (any, error) {
 	switch x := v.(type) {
+	case nil:
+		return nil, nil
 	case time.Time:
-		return isoformat(x)
+		return isoformat(x), nil
 	case *time.Time:
 		if x == nil {
-			return nil
+			return nil, nil
 		}
-		return isoformat(*x)
+		return isoformat(*x), nil
 	case time.Duration:
-		return interval(x)
+		return interval(x), nil
 	case []byte:
-		return `\x` + hex.EncodeToString(x)
-	case json.RawMessage:
-		return x
-	default:
-		return v
+		return `\x` + hex.EncodeToString(x), nil
+	case driver.Valuer:
+		// A database/sql value (sql.NullString, a UUID, a decimal) is sent as what it hands a
+		// database: as JSON, a sql.NullString would be an object.
+		if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && rv.IsNil() {
+			return nil, nil
+		}
+		value, err := x.Value()
+		if err != nil {
+			return nil, fmt.Errorf("has no database value: %w", err)
+		}
+		return toWire(value)
+	case json.Marshaler, encoding.TextMarshaler:
+		return v, nil // the type says how it is written (json.RawMessage)
 	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Pointer:
+		if rv.IsNil() {
+			return nil, nil
+		}
+		if binary(rv.Type().Elem()) {
+			return toWire(rv.Elem().Interface())
+		}
+	case reflect.Slice, reflect.Array, reflect.Map:
+		if binary(rv.Type()) {
+			return `\x` + hex.EncodeToString(rv.Bytes()), nil
+		}
+		if holdsBinary(rv) {
+			return nil, errors.New("holds a []byte or a time.Duration inside a list or a map, which has no wire form: pass each as its own argument, or as text with a cast in the SQL")
+		}
+	}
+	return v, nil
+}
+
+var (
+	durationType      = reflect.TypeOf(time.Duration(0))
+	jsonMarshalerType = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+	textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
+)
+
+// binary: t is a duration or a byte slice that JSON would write in a form Postgres misreads.
+func binary(t reflect.Type) bool {
+	if t.Implements(jsonMarshalerType) || t.Implements(textMarshalerType) {
+		return false
+	}
+	return t == durationType || (t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8)
+}
+
+// holdsBinary looks for a binary value below rv, a list or a map.
+func holdsBinary(rv reflect.Value) bool {
+	for rv.Kind() == reflect.Interface || rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return false
+		}
+		rv = rv.Elem()
+	}
+	if binary(rv.Type()) {
+		return true
+	}
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array:
+		switch elem := rv.Type().Elem(); elem.Kind() {
+		case reflect.Interface, reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		default:
+			if elem != durationType {
+				return false // a list of plain values holds none
+			}
+		}
+		for i := 0; i < rv.Len(); i++ {
+			if holdsBinary(rv.Index(i)) {
+				return true
+			}
+		}
+	case reflect.Map:
+		for it := rv.MapRange(); it.Next(); {
+			if holdsBinary(it.Value()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // isoformat matches Python's datetime.isoformat() for an aware datetime: microseconds only when
-// non-zero (always six digits), and a +HH:MM offset (never "Z").
+// non-zero (always six digits), and a +HH:MM offset (never "Z"), with its seconds when it has any
+// (an old local-time zone): cut to minutes, the value would name another instant.
 func isoformat(t time.Time) string {
 	layout := "2006-01-02T15:04:05"
 	if t.Nanosecond()/1000 != 0 {
 		layout += ".000000"
+	}
+	if _, offset := t.Zone(); offset%60 != 0 {
+		return t.Format(layout + "-07:00:00")
 	}
 	return t.Format(layout + "-07:00")
 }
@@ -59,11 +151,14 @@ func interval(d time.Duration) string {
 }
 
 // DecodeRows decodes rows into dst (a pointer to a slice of structs, or anything
-// encoding/json accepts) through JSON, so struct tags name the columns.
+// encoding/json accepts) through JSON, so struct tags name the columns. A number in an untyped
+// field stays a json.Number, as in a Row: no digit is lost.
 func DecodeRows(rows []Row, dst any) error {
 	data, err := json.Marshal(rows)
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, dst)
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	return dec.Decode(dst)
 }

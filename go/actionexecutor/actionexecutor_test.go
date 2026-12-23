@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -155,7 +158,10 @@ func TestAutoActionLogsSettingSendsNoLogBlock(t *testing.T) {
 func TestRetryPolicyAndDurations(t *testing.T) {
 	cases := map[time.Duration]string{30 * time.Second: "PT30S", 15 * time.Minute: "PT15M", 90 * time.Second: "PT1M30S",
 		24 * time.Hour: "P1D", 24*time.Hour + 3*time.Second: "P1DT3S", 1500 * time.Millisecond: "PT1.5S", 0: "PT0S",
-		2*time.Hour + 250*time.Millisecond: "PT2H0.25S", -1500 * time.Millisecond: "-PT1.5S"}
+		2*time.Hour + 250*time.Millisecond: "PT2H0.25S", -1500 * time.Millisecond: "-PT1.5S",
+		// pydantic counts a year as 365 days and writes it.
+		364 * 24 * time.Hour: "P364D", 365 * 24 * time.Hour: "P1Y", 533 * 24 * time.Hour: "P1Y168D",
+		800*24*time.Hour + 5*time.Second: "P2Y70DT5S", -(24*time.Hour - 5*time.Second): "-PT23H59M55S"}
 	for d, want := range cases {
 		if got := core.ISODuration(d); got != want {
 			t.Errorf("%v: %s want %s", d, got, want)
@@ -179,5 +185,79 @@ func TestAnUnknownExecutionModeIsRefused(t *testing.T) {
 	}
 	if sent != 0 {
 		t.Fatalf("a refused call must send nothing, sent %d", sent)
+	}
+}
+
+// The result goes into a pointer. Anything else is refused before the action runs: found after
+// it, the action would have run for nothing.
+func TestAResultThatCannotBeFilledIsRefusedBeforeTheCall(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle("x", func(ztest.Request) ztest.Reply { return ztest.OK(map[string]any{"n": 1}) })
+	ctx := p.Context(context.Background())
+	var nilPointer *struct{ N int }
+	for _, out := range []any{struct{ N int }{}, map[string]any{}, nilPointer} {
+		err := actionexecutor.Execute(ctx, "x", nil, out)
+		var pe *actionexecutor.HttpClientError
+		if !errors.As(err, &pe) || pe.Kind != actionexecutor.KindValueError || len(p.Requests()) != 0 {
+			t.Fatalf("%T: got %v after %d requests", out, err, len(p.Requests()))
+		}
+	}
+	if err := actionexecutor.Execute(ctx, "x", nil, nil); err != nil || len(p.Calls()) != 1 {
+		t.Fatalf("a nil out drops the result: %v", err)
+	}
+}
+
+// Params are a JSON object, as in Python (a dict). Go also takes nil for "no params".
+func TestParamsMustBeAnObject(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle("x", func(ztest.Request) ztest.Reply { return ztest.OK(nil) })
+	ctx := p.Context(context.Background())
+	for _, params := range []any{[]int{1, 2}, "text", 5, json.RawMessage(`[1]`)} {
+		_, err := actionexecutor.ExecuteRaw(ctx, "x", params)
+		var pe *actionexecutor.HttpClientError
+		if !errors.As(err, &pe) || pe.Kind != actionexecutor.KindValueError || len(p.Requests()) != 0 {
+			t.Fatalf("%T: got %v after %d requests", params, err, len(p.Requests()))
+		}
+	}
+	var noMap map[string]any
+	for _, params := range []any{nil, noMap, map[string]any{"a": 1}, struct{ A int }{1}, json.RawMessage(` {"a": 1}`)} {
+		if _, err := actionexecutor.ExecuteRaw(ctx, "x", params, actionexecutor.WithExecutionMode(actionexecutor.ExecutionModeInline)); err != nil {
+			t.Fatalf("%T: %v", params, err)
+		}
+	}
+	if r, _ := p.Last("x"); len(p.Calls()) != 5 || r.Params["a"] == nil {
+		t.Fatalf("calls %v, last params %v", p.Calls(), r.Params)
+	}
+}
+
+// The stub refuses a durable call the way the platform does: on the POST, before any action
+// exists. An error while polling names the action it was polling, so the two can be told apart.
+func TestARefusedCallAndAFailedPollAreToldApart(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle("refused", func(ztest.Request) ztest.Reply { return ztest.HTTPError(422, "bad params") })
+	ctx := p.Context(context.Background())
+	_, err := actionexecutor.ExecuteRaw(ctx, "refused", nil)
+	var pe *actionexecutor.HttpClientError
+	if !errors.As(err, &pe) || pe.StatusCode != 422 || pe.ActionId != "" || !strings.HasSuffix(err.Error(), "/actions: bad params") {
+		t.Fatalf("a refused POST: %v (action %q)", err, pe.ActionId)
+	}
+	if reqs := p.Requests(); len(reqs) != 1 || reqs[0].Method != "POST" {
+		t.Fatalf("a refused call is one POST and no poll, got %d requests", len(reqs))
+	}
+
+	polls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = io.WriteString(w, `{"id":"a7","status":"RUNNING"}`)
+			return
+		}
+		polls++
+		w.WriteHeader(429)
+		_, _ = io.WriteString(w, `{"message":"slow down"}`)
+	}))
+	defer srv.Close()
+	_, err = actionexecutor.ExecuteRaw(ctx, "x", nil, actionexecutor.BaseUrl(srv.URL), actionexecutor.AuthToken("t"))
+	if !errors.As(err, &pe) || pe.StatusCode != 429 || pe.ActionId != "a7" || polls != 1 {
+		t.Fatalf("a failed poll: %v (action %q, %d polls)", err, pe.ActionId, polls)
 	}
 }

@@ -958,6 +958,113 @@
     ],
     "result": null
    }
+  },
+  {
+   "name": "a_millisecond_timeout_is_sent_as_written",
+   "call": {
+    "kind": "action",
+    "action": "x",
+    "params": {},
+    "mode": "INLINE",
+    "start_to_close_seconds": 1.118
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "f1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "x",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE",
+       "start_to_close_timeout_seconds": 1.118
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "a_retry_interval_of_a_year_is_written_in_years",
+   "call": {
+    "kind": "action",
+    "action": "x",
+    "params": {},
+    "mode": "INLINE",
+    "retry_policy": {
+     "initial_interval_seconds": 31536000,
+     "maximum_attempts": 3,
+     "maximum_interval_seconds": 900,
+     "backoff_coefficient": 1.5
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "f1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "x",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "P1Y",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "params_that_are_not_an_object_are_refused_before_sending",
+   "call": {
+    "kind": "action",
+    "action": "x",
+    "params": [
+     1,
+     2
+    ],
+    "mode": "INLINE"
+   },
+   "responses": [],
+   "expect": {
+    "requests": [],
+    "error": "<any>"
+   }
   }
  ]
 }

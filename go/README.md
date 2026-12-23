@@ -72,6 +72,24 @@ rows, err := datasets.Query(ctx, psql.Select("id", "amount").From("invoices").Wh
 A plain placeholder needs no type for a comparison with a column. Write one where the value has nothing to be
 compared with (`now() - $1::interval`), and use `::timestamptz`, not `::timestamp`, for a time with a zone.
 
+## Where Go differs from Python
+
+The wire is the same. These are the differences a caller can meet:
+
+- An action call is not shown as a block in the live message (Python shows one when automatic action logs are on).
+- `nil` params mean no params. Anything else must be a struct or a map, as Python takes a dict.
+- A `float64` with no fraction is written as `5`, where Python writes `5.0`.
+- An answer larger than 64 MiB is refused. Python reads any size.
+- `ZAMP_BASE_URL` or `ZAMP_AUTH_TOKEN` set to nothing counts as missing. Python sends the empty value.
+- `datasets.Stream` sees SQL text, so it cannot check that its key column is unique and NOT NULL, or that the
+  statement has no ORDER BY, LIMIT or OFFSET of its own. Python checks these from the table's description. With
+  a key that holds NULLs or repeats, rows are left out without an error.
+- When the caller's `context.Context` is cancelled or runs out of time, the call returns the context's error
+  (`errors.Is(err, context.Canceled)`), with the action's id when it was waiting for one. The action goes on at
+  the platform.
+- Connections are kept between calls; Python opens one for every request. A request that meets a kept connection
+  the server has already closed is sent once more on a new one.
+
 ## Test code that uses the SDK
 
 `ztest.New(t)` starts a stub platform: register a handler per action, run your code with `p.Context(ctx)`, and

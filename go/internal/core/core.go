@@ -44,12 +44,15 @@ const (
 	PostRetryTimeout               = time.Hour
 	ToolApprovalMarker             = "__ZAMP_SDK_TOOL_APPROVAL__"
 	ToolApprovalExitCode           = 43
-	maxResponseBytes               = 64 << 20
 	DefaultRetryInitialInterval    = 30 * time.Second
 	DefaultRetryMaximumAttempts    = 3
 	DefaultRetryMaximumInterval    = 15 * time.Minute
 	DefaultRetryBackoffCoefficient = 1.5
 )
+
+// maxResponseBytes is the largest answer read (64 MiB): a larger one is refused, so that one
+// runaway result cannot take the process's memory. Python reads any size.
+var maxResponseBytes int64 = 64 << 20
 
 // ActionStatus is where an action stands, as the platform reports it.
 type ActionStatus string
@@ -98,7 +101,8 @@ func (p RetryPolicy) MarshalJSON() ([]byte, error) {
 	}{ISODuration(p.InitialInterval), p.MaximumAttempts, ISODuration(p.MaximumInterval), pyjson.Float(p.BackoffCoefficient)})
 }
 
-// ISODuration is pydantic's timedelta serialisation ("PT30S", "PT1M30S", "P1DT3S", "PT1.5S").
+// ISODuration is pydantic's timedelta serialisation ("PT30S", "PT1M30S", "P1DT3S", "PT1.5S",
+// and a year for every 365 days: "P1Y168D").
 func ISODuration(d time.Duration) string {
 	sign := ""
 	if d < 0 {
@@ -110,8 +114,11 @@ func ISODuration(d time.Duration) string {
 	s := float64(d%time.Minute) / float64(time.Second)
 	var b strings.Builder
 	b.WriteString(sign + "P")
-	if days > 0 {
-		fmt.Fprintf(&b, "%dD", days)
+	if days >= 365 {
+		fmt.Fprintf(&b, "%dY", days/365)
+	}
+	if days%365 > 0 {
+		fmt.Fprintf(&b, "%dD", days%365)
 	}
 	if h > 0 || m > 0 || s > 0 || days == 0 {
 		b.WriteString("T")
@@ -255,7 +262,7 @@ func Execute(ctx context.Context, req Request) (json.RawMessage, error) {
 	b := body{ActionName: req.Action, Params: params, IsExternalAction: true, RetryPolicy: retry,
 		ChannelContext: req.ChannelContext, Summary: req.Summary}
 	if req.StartToClose > 0 {
-		s := pyjson.Float(req.StartToClose.Seconds())
+		s := pyjson.Float(seconds(req.StartToClose))
 		b.StartToCloseSeconds = &s
 	}
 	getenv := zampcontext.Env(ctx)
@@ -281,7 +288,7 @@ func Execute(ctx context.Context, req Request) (json.RawMessage, error) {
 		// Never retried: a failed inline POST may already have run the action.
 		data, err := c.do(ctx, http.MethodPost, ActionsRoute, b, timeout)
 		if err != nil {
-			return nil, err
+			return nil, stopped(err, "during POST "+ActionsRoute)
 		}
 		id, err := requiredString(data, "id")
 		if err != nil {
@@ -338,12 +345,13 @@ var (
 	httpClient *http.Client
 	sleepMu    sync.Mutex
 	sleepFn    = realSleep
+	timeoutFn  = func(d time.Duration) time.Duration { return d }
 )
 
 func sharedClient() *http.Client {
 	httpOnce.Do(func() {
 		// No proxy from the environment: the Python SDK's aiohttp session does not read one either.
-		httpClient = &http.Client{Transport: &http.Transport{
+		httpClient = &http.Client{CheckRedirect: checkRedirect, Transport: &http.Transport{
 			Proxy:               nil,
 			DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 			ForceAttemptHTTP2:   true,
@@ -353,6 +361,19 @@ func sharedClient() *http.Client {
 		}}
 	})
 	return httpClient
+}
+
+// checkRedirect follows a redirect as net/http does (at most 10), but the token goes only to the
+// origin it was sent to: another scheme, host or port gets the request without it, as in the
+// Python SDK's HTTP client. net/http alone would send it on to another port or a subdomain.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if first := via[0].URL; req.URL.Scheme != first.Scheme || req.URL.Host != first.Host {
+		req.Header.Del(HeaderAuthorization)
+	}
+	return nil
 }
 
 func realSleep(ctx context.Context, d time.Duration) error {
@@ -382,6 +403,23 @@ func sleep(ctx context.Context, d time.Duration) error {
 	return f(ctx, d)
 }
 
+// SetRequestTimeout replaces the time one request may take (tests): f gets the SDK's timeout and
+// returns the one to use. It returns the restore func.
+func SetRequestTimeout(f func(time.Duration) time.Duration) func() {
+	sleepMu.Lock()
+	defer sleepMu.Unlock()
+	prev := timeoutFn
+	timeoutFn = f
+	return func() { sleepMu.Lock(); timeoutFn = prev; sleepMu.Unlock() }
+}
+
+func requestTimeout(d time.Duration) time.Duration {
+	sleepMu.Lock()
+	f := timeoutFn
+	sleepMu.Unlock()
+	return f(d)
+}
+
 type client struct {
 	baseURL string
 	header  http.Header
@@ -399,7 +437,8 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 		}
 		reader = strings.NewReader(text)
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	caller := ctx
+	ctx, cancel := context.WithTimeout(caller, requestTimeout(timeout))
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, url, reader)
 	if err != nil {
@@ -409,8 +448,18 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// A kept connection may be dead when the next request goes out on it: the server closed it
+	// while it sat idle. net/http then sends a GET once more on a new connection by itself, but
+	// not a POST. This entry (an empty one is never written to the wire) tells it to do the same
+	// for our POSTs. It applies only to a connection used before that fails before the first byte
+	// of an answer; a request that got an answer, or failed on a new connection, is never sent
+	// again. Python opens a connection per request and cannot meet this.
+	req.Header["X-Idempotency-Key"] = nil
 	resp, err := sharedClient().Do(req)
 	if err != nil {
+		if stop := caller.Err(); stop != nil {
+			return nil, stop // the caller stopped the call: its own error, not a failed call
+		}
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
 			// aiohttp raises a bare TimeoutError, whose text is empty.
 			return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Request timed out: ", Err: err}
@@ -418,9 +467,21 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), Err: err}
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), StatusCode: resp.StatusCode, Err: err}
+		if stop := caller.Err(); stop != nil {
+			return nil, stop
+		}
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
+			return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Request timed out: ", Err: err}
+		}
+		// No status: an answer that could not be read is a network error and is not retried,
+		// whatever its status line said (Python's client never sees that status).
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), Err: err}
+	}
+	if int64(len(data)) > maxResponseBytes {
+		return nil, &HttpClientError{Kind: KindHttpClientError, StatusCode: resp.StatusCode,
+			Message: fmt.Sprintf("the answer of %s %s is larger than %d MiB, the most the Go SDK reads: ask for less in one call", method, url, maxResponseBytes>>20)}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
 		msg := fmt.Sprintf("HTTP %d from %s", resp.StatusCode, url)
@@ -472,10 +533,10 @@ func (c *client) postWithRetry(ctx context.Context, b body) (map[string]json.Raw
 		}
 		var pe *HttpClientError
 		if !errors.As(err, &pe) || pe.StatusCode < 500 || elapsed >= PostRetryTimeout {
-			return nil, err
+			return nil, stopped(err, "during POST "+ActionsRoute)
 		}
 		if serr := sleep(ctx, interval); serr != nil {
-			return nil, serr
+			return nil, fmt.Errorf("stopped while retrying POST %s after %q: %w", ActionsRoute, err.Error(), serr)
 		}
 		elapsed += interval
 		interval = minDuration(time.Duration(float64(interval)*PostRetryBackoffCoefficient), PostRetryMaxInterval)
@@ -486,17 +547,21 @@ func (c *client) poll(ctx context.Context, id, action string, limit time.Duratio
 	interval, elapsed := PollInitialInterval, time.Duration(0)
 	for elapsed < limit {
 		if err := sleep(ctx, interval); err != nil {
-			return nil, err
+			// The action goes on at the platform: the id is what the caller needs to find it.
+			return nil, fmt.Errorf("stopped while waiting for action %s: %w", id, err)
 		}
 		elapsed += interval
 		data, err := c.do(ctx, http.MethodGet, ActionsRoute+"/"+id, nil, DefaultRequestTimeout)
 		if err != nil {
 			var pe *HttpClientError
-			if errors.As(err, &pe) && pe.StatusCode >= 500 {
-				interval = minDuration(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
-				continue
+			if errors.As(err, &pe) {
+				if pe.StatusCode >= 500 {
+					interval = minDuration(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
+					continue
+				}
+				pe.ActionId = id // the action exists and may still be running: only the poll failed
 			}
-			return nil, err
+			return nil, stopped(err, "while waiting for action "+id)
 		}
 		status, err := requiredString(data, "status")
 		if err != nil {
@@ -508,7 +573,7 @@ func (c *client) poll(ctx context.Context, id, action string, limit time.Duratio
 		interval = minDuration(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
 	}
 	return nil, &HttpClientError{Kind: KindTimeoutError, ActionId: id,
-		Message: fmt.Sprintf("Action %s did not complete within %ss", id, pyjson.FloatRepr(limit.Seconds()))}
+		Message: fmt.Sprintf("Action %s did not complete within %ss", id, pyjson.FloatRepr(seconds(limit)))}
 }
 
 // resultOrError is the Python SDK's _result_or_raise.
@@ -560,6 +625,20 @@ func truthy(raw json.RawMessage) bool {
 		return !(strings.HasPrefix(t, "{") && strings.TrimSpace(t[1:len(t)-1]) == "") &&
 			!(strings.HasPrefix(t, "[") && strings.TrimSpace(t[1:len(t)-1]) == "")
 	}
+}
+
+// seconds is d as Python's timedelta.total_seconds() gives it: whole microseconds over a million
+// in one division, so 1118 ms is 1.118 and not 1.1179999999999999.
+func seconds(d time.Duration) float64 { return float64(d.Microseconds()) / 1e6 }
+
+// stopped says what was going on when the caller's own cancellation or deadline ended a call. A
+// failed call (an *HttpClientError) passes through as it is.
+func stopped(err error, doing string) error {
+	var pe *HttpClientError
+	if errors.As(err, &pe) {
+		return err
+	}
+	return fmt.Errorf("stopped %s: %w", doing, err)
 }
 
 func minDuration(a, b time.Duration) time.Duration {

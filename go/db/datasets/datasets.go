@@ -9,7 +9,10 @@
 // builder (Query and From take any Builder, such as a squirrel statement). Everything else is the
 // same wire:
 // {"statements": [{"sql", "args"?, "expected_rows"?}], "max_result_rows"?} to agent_db_execute_sql,
-// INLINE unless the call says otherwise, and every failure an *AgentDbError.
+// INLINE unless the call says otherwise, and every failure an *AgentDbError. Two things are not
+// failures of the database call and come back as they are: the caller's own cancellation or
+// deadline (errors.Is context.Canceled / context.DeadlineExceeded), and a DURABLE call still
+// running when the poll window ends (an *actionexecutor.HttpClientError of KindTimeoutError).
 package datasets
 
 import (
@@ -86,6 +89,8 @@ func ExecutionMode(mode actionexecutor.ExecutionMode) Option {
 func PageSize(n int) Option { return func(o *options) { o.pageSize = n } }
 
 // Key sets Stream's cursor column (default "id"): orderable, unique, NOT NULL, and selected.
+// Stream sees SQL text and cannot check the first three: with a key that holds NULLs or
+// repeats, rows are left out without an error.
 func Key(column string) Option { return func(o *options) { o.key = column } }
 
 // IfExists says what Create does when the dataset exists: "error" (the default) or what the
@@ -111,18 +116,26 @@ type executeParams struct {
 	MaxResultRows *int       `json:"max_result_rows,omitempty"`
 }
 
-func toWireStmt(st Stmt, expectedRows *int) wireStmt {
+func toWireStmt(st Stmt, expectedRows *int) (wireStmt, error) {
 	ws := wireStmt{SQL: st.SQL, ExpectedRows: expectedRows}
-	for _, arg := range st.Args {
-		ws.Args = append(ws.Args, toWire(arg))
+	for i, arg := range st.Args {
+		w, err := toWire(arg)
+		if err != nil {
+			return ws, &AgentDbError{Message: fmt.Sprintf("argument $%d %s", i+1, err), StatementIndex: -1}
+		}
+		ws.Args = append(ws.Args, w)
 	}
-	return ws
+	return ws, nil
 }
 
 // Execute runs one statement and returns its rows (one call, one Postgres transaction).
 func Execute(ctx context.Context, st Stmt, opts ...Option) ([]Row, error) {
 	o := apply(opts)
-	raw, err := call(ctx, ActionExecuteSql, executeParams{Statements: []wireStmt{toWireStmt(st, o.expectedRows)}, MaxResultRows: o.maxResultRows}, o.executionMode)
+	ws, err := toWireStmt(st, o.expectedRows)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := call(ctx, ActionExecuteSql, executeParams{Statements: []wireStmt{ws}, MaxResultRows: o.maxResultRows}, o.executionMode)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +184,7 @@ func Query(ctx context.Context, b Builder, opts ...Option) ([]Row, error) {
 type Tx struct {
 	opts       options
 	statements []wireStmt
-	err        error // a misuse seen by Transaction; Commit returns it and sends nothing
+	err        error // a misuse seen by Transaction or Add; Commit returns it and sends nothing
 	// Results answer the statements in Add order, after Commit.
 	Results []Result
 }
@@ -188,9 +201,14 @@ func Transaction(opts ...Option) *Tx {
 }
 
 // Add buffers one statement and returns its index in Results. Nothing runs until Commit. It reads
-// the ExpectedRows option; the others belong to Transaction.
+// the ExpectedRows option; the others belong to Transaction. An argument that cannot be sent makes
+// Commit fail and send nothing.
 func (tx *Tx) Add(st Stmt, opts ...Option) int {
-	tx.statements = append(tx.statements, toWireStmt(st, apply(opts).expectedRows))
+	ws, err := toWireStmt(st, apply(opts).expectedRows)
+	if err != nil && tx.err == nil {
+		tx.err = err
+	}
+	tx.statements = append(tx.statements, ws)
 	return len(tx.statements) - 1
 }
 
@@ -214,10 +232,12 @@ func (tx *Tx) Commit(ctx context.Context) error {
 	if err := decode(raw, &resp); err != nil {
 		return &AgentDbError{Message: "agent_db_execute_sql returned an unreadable result: " + err.Error(), StatementIndex: -1}
 	}
-	tx.Results = resp.Results
-	if tx.Results == nil {
-		tx.Results = []Result{}
+	if len(resp.Results) != len(tx.statements) {
+		// The statements have run. Callers index Results with what Add returned, so a short list
+		// would panic there.
+		return &AgentDbError{Message: fmt.Sprintf("agent_db_execute_sql answered %d results for %d statements", len(resp.Results), len(tx.statements)), StatementIndex: -1}
 	}
+	tx.Results = resp.Results
 	for i := range tx.Results {
 		if tx.Results[i].Rows == nil {
 			tx.Results[i].Rows = []Row{}
@@ -228,11 +248,16 @@ func (tx *Tx) Commit(ctx context.Context) error {
 
 // Stream reads a large result in pages with a keyset cursor, calling fn with each non-empty page.
 // The statement is wrapped as a subquery: SELECT * FROM (<sql>) AS _zamp_page [WHERE key > $n]
-// ORDER BY key LIMIT <page size>, so the cursor column must be among its selected columns.
+// ORDER BY key LIMIT <page size>, so the cursor column must be among its selected columns. Give
+// it a statement with no ORDER BY, LIMIT or OFFSET of its own: Python refuses those, and Stream
+// sees SQL text, so it cannot.
 func Stream(ctx context.Context, st Stmt, fn func([]Row) error, opts ...Option) error {
 	o := apply(opts)
 	if o.expectedRows != nil {
 		return &AgentDbError{Message: "stream() takes no expected_rows: it reads pages and guards no statement", StatementIndex: -1}
+	}
+	if o.pageSize < 1 {
+		return &AgentDbError{Message: fmt.Sprintf("stream() needs a page size of at least 1, not %d", o.pageSize), StatementIndex: -1}
 	}
 	quoted := `"` + strings.ReplaceAll(o.key, `"`, `""`) + `"`
 	var cursor any
@@ -359,12 +384,15 @@ func Drop(ctx context.Context, name string, opts ...Option) error {
 }
 
 // call runs one agent-DB action and returns the answer inside it (the Python SDK's
-// db/utils/actions.call). Every failure is an *AgentDbError, except a poll timeout or a
-// cancellation, which comes back as it is: the statement may have committed.
+// db/utils/actions.call). Every failure is an *AgentDbError, except two that come back as they
+// are: the caller's own cancellation or deadline (ctx), and a poll that ran out of time. In both
+// the statement may have committed.
 func call(ctx context.Context, action string, params any, mode actionexecutor.ExecutionMode) (json.RawMessage, error) {
 	raw, err := actionexecutor.ExecuteRaw(ctx, action, params, actionexecutor.WithExecutionMode(mode))
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		// ctx, not the error's kind: a request the platform did not answer in time also reads as a
+		// deadline, and that one is a failed call (Python raises AgentDbError for it).
+		if ctx.Err() != nil {
 			return nil, err
 		}
 		var pe *actionexecutor.HttpClientError

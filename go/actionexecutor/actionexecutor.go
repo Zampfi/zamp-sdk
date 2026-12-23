@@ -31,6 +31,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
@@ -130,6 +131,10 @@ func AuthToken(token string) Option { return func(o *options) { o.authToken = to
 // Execute runs one action and decodes its result into out (a pointer; nil drops the result).
 // Numbers in untyped places decode as json.Number.
 func Execute(ctx context.Context, actionName string, params any, out any, opts ...Option) error {
+	if rv := reflect.ValueOf(out); out != nil && (rv.Kind() != reflect.Pointer || rv.IsNil()) {
+		// Refused before the call: found after it, the action would have run for nothing.
+		return &HttpClientError{Kind: KindValueError, Message: fmt.Sprintf("out must be a pointer to fill, or nil to drop the result, not %T", out)}
+	}
 	raw, err := ExecuteRaw(ctx, actionName, params, opts...)
 	if err != nil || out == nil {
 		return err
@@ -166,6 +171,10 @@ func ExecuteRaw(ctx context.Context, actionName string, params any, opts ...Opti
 	}
 	if string(paramsJSON) == "null" {
 		paramsJSON = json.RawMessage("{}")
+	}
+	if t := bytes.TrimSpace(paramsJSON); len(t) == 0 || t[0] != '{' {
+		// Python takes a dict and nothing else; the platform's request model does too.
+		return nil, &HttpClientError{Kind: KindValueError, Message: fmt.Sprintf("params must be a JSON object (a struct or a map), or nil for none, not %T", params)}
 	}
 	cfg, err := core.ResolveConfig(ctx, o.baseURL, o.authToken)
 	if err != nil {
