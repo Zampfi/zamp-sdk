@@ -1,6 +1,8 @@
 """Check PARITY.md against both SDKs. Standard library only; reads source, imports nothing.
 
-    python tools/parity_check.py [--list]
+    python tools/parity_check.py [--list | --write]
+
+--write rewrites the feature matrix at the top of PARITY.md from the names tables below it.
 
 Fails (exit 1) when:
 - a name in the table does not exist in its SDK;
@@ -10,7 +12,8 @@ Fails (exit 1) when:
 - an exported top-level Go identifier of a public package (go/, minus internal/ and conformance/)
   is in no row;
 - a row's status does not match its cells ("both" needs names on both sides, "Python only: <reason>"
-  none on the Go side, "Go only: <reason>" none on the Python side).
+  none on the Go side, "Go only: <reason>" none on the Python side);
+- the feature matrix is not what the names tables give.
 
 It checks names, not what they take: a new keyword argument, a new method, or a name moved to the
 wrong row passes. The shared cases in conformance/ are what hold behaviour together.
@@ -199,7 +202,11 @@ CELL_NAME = re.compile(r"`([^`]+)`")
 
 
 def rows():
+    """The rows of the names tables: line number, section, feature, Python names, Go names, status."""
+    section = ""
     for number, line in enumerate(TABLE.read_text().splitlines(), 1):
+        if line.startswith("### "):
+            section = line[4:].strip()
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if (
             not line.startswith("|")
@@ -210,11 +217,53 @@ def rows():
             continue
         yield (
             number,
+            section,
             cells[0],
             CELL_NAME.findall(cells[1]),
             CELL_NAME.findall(cells[2]),
             cells[3],
         )
+
+
+# --- the matrix: the short view of the names tables --------------------------------------------
+
+MATRIX_START, MATRIX_END = "<!-- matrix:start", "<!-- matrix:end -->"
+NOT_YET = "Python only: no Go code needs it yet"
+
+
+def marks(status):
+    """A status as the matrix's Python and Go cells."""
+    if status == "both":
+        return "+", "+"
+    if status == NOT_YET:
+        return "+", "-"
+    return ("+", "N/A") if status.startswith("Python only: ") else ("N/A", "+")
+
+
+def matrix():
+    """The matrix the names tables give: a table per section, a feature without its bracketed detail."""
+    out, current = [], None
+    for _, section, feature, _, _, status in rows():
+        if section != current:
+            current = section
+            out += [
+                "",
+                f"### {section}",
+                "",
+                "| Feature | Python | Go |",
+                "|---|:---:|:---:|",
+            ]
+        py, go = marks(status)
+        out.append(f"| {feature.split(' (')[0]} | {py} | {go} |")
+    return "\n".join(out[1:])
+
+
+def matrix_in_file(text):
+    """The file's text before the matrix (with its start line), the matrix, and the text from its end line on."""
+    start = text.index(MATRIX_START)
+    body = text.index("\n", start) + 1
+    end = text.index(MATRIX_END)
+    return text[:body], text[body:end].strip("\n"), text[end:]
 
 
 def main():
@@ -223,9 +272,17 @@ def main():
     if "--list" in sys.argv:
         print("\n".join(["# python"] + sorted(py_public) + ["# go"] + sorted(go_names)))
         return 0
+    if "--write" in sys.argv:
+        head, _, tail = matrix_in_file(TABLE.read_text())
+        TABLE.write_text(f"{head}\n{matrix()}\n\n{tail}")
+        return 0
     problems, listed_py, listed_go = [], set(), set()
     count = 0
-    for number, feature, py, go, status in rows():
+    if matrix_in_file(TABLE.read_text())[1] != matrix():
+        problems.append(
+            "PARITY.md: the feature matrix is not what the names tables give: run tools/parity_check.py --write"
+        )
+    for number, _, feature, py, go, status in rows():
         count += 1
         listed_py.update(py)
         listed_go.update(go)

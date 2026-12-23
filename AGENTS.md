@@ -23,7 +23,8 @@ behaviour is the reference, and Go copies its quirks rather than fixing them, un
   in its own SDK only.
 - A change to a wire constant (route, header, environment name, status, exit code, marker, retry or polling value,
   action name) changes `spec/wire.yaml` and each SDK that uses it; each SDK's spec test checks it.
-- A public name added, renamed or removed in either SDK updates `PARITY.md`.
+- A public name added, renamed or removed in either SDK updates the names tables of `PARITY.md`; then
+  `python3 tools/parity_check.py --write` refreshes the feature matrix at its top.
 - A Go name is Python's name in Go's spelling: capitals instead of underscores and nothing else changed
   (`resolve_context` is `ResolveContext`, `base_url` is `BaseUrl`, not `BaseURL`); a package is lowercase without
   underscores (`action_executor` is `actionexecutor`); a class member carries its class (`ExecutionMode.INLINE` is
