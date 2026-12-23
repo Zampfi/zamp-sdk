@@ -1,7 +1,7 @@
 # zamp-sdk for Go
 
-The Go SDK for the Zamp platform: run platform actions and query datasets. Standard library only. It behaves like
-the Python SDK on the wire (the shared conformance suite in [`../conformance`](../conformance) runs against both).
+The Go SDK for the Zamp platform: run platform actions and query datasets. It needs the standard library and, for
+dataset statements, [squirrel](https://github.com/Masterminds/squirrel). It behaves like the Python SDK on the wire (the shared conformance suite in [`../conformance`](../conformance) runs against both).
 
 It has the parts Go code needs today. The Python SDK's log blocks, questions to a person, checkpoints, mocks and
 evals are not here yet; [`../PARITY.md`](../PARITY.md) maps every Python name to its Go counterpart or says that it
@@ -50,27 +50,31 @@ the Python SDK does (marker line, exit 43).
 ## Query a dataset
 
 ```go
-rows, err := datasets.Execute(ctx, datasets.S(`SELECT id, amount FROM invoices WHERE status = $1::VARCHAR`, "open"))
+import sq "github.com/Masterminds/squirrel"
+
+rows, err := datasets.Execute(ctx, sq.Select("id", "amount").From("invoices").Where(sq.Eq{"status": "open"}))
 
 tx := datasets.Transaction()
-tx.Add(datasets.S(`UPDATE invoices SET status = 'paid' WHERE id = $1::INTEGER`, 7), datasets.ExpectedRows(1))
+tx.Add(sq.Update("invoices").Set("status", "paid").Where(sq.Eq{"id": 7}), datasets.ExpectedRows(1))
 err = tx.Commit(ctx)
 ```
 
-SQL text with `$n` arguments (the Python SDK compiles SQLAlchemy to the same wire form); failures are
-`*datasets.AgentDbError` with the SQLSTATE and statement index when the platform reported them.
+A statement is written with squirrel, as the Python SDK's is written with SQLAlchemy. Write it as squirrel's own
+documentation does, with no placeholder setting: the SDK sends it with Postgres placeholders (`$1`, `$2`).
+`datasets.Execute`, `Tx.Add` and `datasets.Stream` all take one.
 
-A query builder can write the SQL. `datasets.Query` and `datasets.From` take anything with a `ToSql` method, so a
-[squirrel](https://github.com/Masterminds/squirrel) statement goes in as it is; the SDK itself imports no builder.
-Use dollar placeholders:
+For a statement squirrel has no builder for (`WITH`, `UNION`), give SQL text with `$n` arguments to the same calls:
 
 ```go
-psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-rows, err := datasets.Query(ctx, psql.Select("id", "amount").From("invoices").Where(sq.Eq{"status": "open"}))
+rows, err := datasets.Execute(ctx, datasets.S(
+	`WITH late AS (SELECT id FROM invoices WHERE due < $1) SELECT count(*) AS n FROM late`, time.Now()))
 ```
 
+Failures are `*datasets.AgentDbError`, with the SQLSTATE and statement index when the platform reported them.
+
 A plain placeholder needs no type for a comparison with a column. Write one where the value has nothing to be
-compared with (`now() - $1::interval`), and use `::timestamptz`, not `::timestamp`, for a time with a zone.
+compared with (`sq.Expr("now() - ?::interval", age)`), and use `::timestamptz`, not `::timestamp`, for a time with
+a zone.
 
 ## Where Go differs from Python
 
@@ -81,8 +85,8 @@ The wire is the same. These are the differences a caller can meet:
 - A `float64` with no fraction is written as `5`, where Python writes `5.0`.
 - An answer larger than 64 MiB is refused. Python reads any size.
 - `ZAMP_BASE_URL` or `ZAMP_AUTH_TOKEN` set to nothing counts as missing. Python sends the empty value.
-- `datasets.Stream` sees SQL text, so it cannot check that its key column is unique and NOT NULL, or that the
-  statement has no ORDER BY, LIMIT or OFFSET of its own. Python checks these from the table's description. With
+- `datasets.Stream` works on the statement's SQL text, so it cannot check that its key column is unique and NOT
+  NULL, or that the statement has no ORDER BY, LIMIT or OFFSET of its own. Python checks these from the table's description. With
   a key that holds NULLs or repeats, rows are left out without an error.
 - When the caller's `context.Context` is cancelled or runs out of time, the call returns the context's error
   (`errors.Is(err, context.Canceled)`), with the action's id when it was waiting for one. The action goes on at

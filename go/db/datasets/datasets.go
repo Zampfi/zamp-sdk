@@ -2,12 +2,12 @@
 // zamp_sdk.db.datasets. One platform round trip per Execute, per Transaction commit (one Postgres
 // transaction), per Table / Tables, per Stream page.
 //
-//	rows, err := datasets.Execute(ctx, datasets.S(`SELECT id, amount FROM invoices WHERE status = $1::VARCHAR`, "open"))
+//	rows, err := datasets.Execute(ctx, sq.Select("id", "amount").From("invoices").Where(sq.Eq{"status": "open"}))
 //
-// The Python SDK compiles SQLAlchemy expressions; Go has no equivalent in the standard library, so
-// this package takes SQL text with positional $1..$n arguments, written by hand or by a query
-// builder (Query and From take any Builder, such as a squirrel statement). Everything else is the
-// same wire:
+// The Python SDK takes SQLAlchemy statements; this package takes squirrel statements
+// (github.com/Masterminds/squirrel, imported as sq above), and S for SQL text with positional
+// $1..$n arguments where squirrel has no builder for the statement. Everything else is the same
+// wire:
 // {"statements": [{"sql", "args"?, "expected_rows"?}], "max_result_rows"?} to agent_db_execute_sql,
 // INLINE unless the call says otherwise, and every failure an *AgentDbError. Two things are not
 // failures of the database call and come back as they are: the caller's own cancellation or
@@ -22,6 +22,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	sq "github.com/Masterminds/squirrel"
 
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
@@ -43,7 +45,15 @@ const (
 // Row is one result row, column name to value (numbers as json.Number).
 type Row = map[string]any
 
-// Stmt is one statement with its positional arguments ($1 = Args[0]).
+// Statement is what Execute, Tx.Add and Stream run: a squirrel statement, or SQL text from S. It
+// is the Go counterpart of the SQLAlchemy statement the Python SDK takes. A squirrel statement is
+// written with squirrel's own "?" and is sent with Postgres placeholders ($1, $2): see render.
+type Statement interface {
+	ToSql() (string, []any, error)
+}
+
+// Stmt is a statement as SQL text with its positional arguments ($1 = Args[0]), for what squirrel
+// has no builder for.
 type Stmt struct {
 	SQL  string
 	Args []any
@@ -51,6 +61,32 @@ type Stmt struct {
 
 // S is a Stmt.
 func S(sql string, args ...any) Stmt { return Stmt{SQL: sql, Args: args} }
+
+// ToSql makes a Stmt a Statement: its text and arguments as they are.
+func (st Stmt) ToSql() (string, []any, error) { return st.SQL, st.Args, nil }
+
+// render gives a statement's SQL text and arguments. A squirrel statement gets Postgres
+// placeholders here, on the outermost statement, so the numbers stay right with subqueries inside
+// (squirrel's default "?" is not Postgres). Anything else is taken as it is.
+func render(st Statement) (Stmt, error) {
+	switch q := st.(type) {
+	case nil:
+		return Stmt{}, &AgentDbError{Message: "no statement was given", StatementIndex: -1}
+	case sq.SelectBuilder:
+		st = q.PlaceholderFormat(sq.Dollar)
+	case sq.InsertBuilder:
+		st = q.PlaceholderFormat(sq.Dollar)
+	case sq.UpdateBuilder:
+		st = q.PlaceholderFormat(sq.Dollar)
+	case sq.DeleteBuilder:
+		st = q.PlaceholderFormat(sq.Dollar)
+	}
+	sql, args, err := st.ToSql()
+	if err != nil {
+		return Stmt{}, &AgentDbError{Message: "the statement could not be built: " + err.Error(), StatementIndex: -1, Err: err}
+	}
+	return Stmt{SQL: sql, Args: args}, nil
+}
 
 // Result is one statement's outcome in a transaction.
 type Result struct {
@@ -116,9 +152,13 @@ type executeParams struct {
 	MaxResultRows *int       `json:"max_result_rows,omitempty"`
 }
 
-func toWireStmt(st Stmt, expectedRows *int) (wireStmt, error) {
-	ws := wireStmt{SQL: st.SQL, ExpectedRows: expectedRows}
-	for i, arg := range st.Args {
+func toWireStmt(st Statement, expectedRows *int) (wireStmt, error) {
+	text, err := render(st)
+	if err != nil {
+		return wireStmt{}, err
+	}
+	ws := wireStmt{SQL: text.SQL, ExpectedRows: expectedRows}
+	for i, arg := range text.Args {
 		w, err := toWire(arg)
 		if err != nil {
 			return ws, &AgentDbError{Message: fmt.Sprintf("argument $%d %s", i+1, err), StatementIndex: -1}
@@ -128,8 +168,9 @@ func toWireStmt(st Stmt, expectedRows *int) (wireStmt, error) {
 	return ws, nil
 }
 
-// Execute runs one statement and returns its rows (one call, one Postgres transaction).
-func Execute(ctx context.Context, st Stmt, opts ...Option) ([]Row, error) {
+// Execute runs one statement and returns its rows (one call, one Postgres transaction). A
+// statement that cannot be built fails here and nothing is sent.
+func Execute(ctx context.Context, st Statement, opts ...Option) ([]Row, error) {
 	o := apply(opts)
 	ws, err := toWireStmt(st, o.expectedRows)
 	if err != nil {
@@ -153,33 +194,6 @@ func Execute(ctx context.Context, st Stmt, opts ...Option) ([]Row, error) {
 	return resp.Results[0].Rows, nil
 }
 
-// Builder is a statement that renders itself as SQL text and arguments. A query builder such as
-// github.com/Masterminds/squirrel satisfies it as it is (use its dollar placeholders: $1, $2), so
-// this package needs no builder of its own and imports none. It is the Go counterpart of handing
-// a SQLAlchemy statement to the Python SDK.
-type Builder interface {
-	ToSql() (string, []any, error)
-}
-
-// From renders a builder's statement into a Stmt, for Execute, Tx.Add or Stream.
-func From(b Builder) (Stmt, error) {
-	sql, args, err := b.ToSql()
-	if err != nil {
-		return Stmt{}, &AgentDbError{Message: "the query builder could not build its statement: " + err.Error(), StatementIndex: -1, Err: err}
-	}
-	return Stmt{SQL: sql, Args: args}, nil
-}
-
-// Query renders a builder's statement and runs it as Execute does. A statement that cannot be
-// built fails here and nothing is sent.
-func Query(ctx context.Context, b Builder, opts ...Option) ([]Row, error) {
-	st, err := From(b)
-	if err != nil {
-		return nil, err
-	}
-	return Execute(ctx, st, opts...)
-}
-
 // Tx buffers statements and ships them as one transaction: every Add lands together or not at all.
 type Tx struct {
 	opts       options
@@ -201,9 +215,9 @@ func Transaction(opts ...Option) *Tx {
 }
 
 // Add buffers one statement and returns its index in Results. Nothing runs until Commit. It reads
-// the ExpectedRows option; the others belong to Transaction. An argument that cannot be sent makes
-// Commit fail and send nothing.
-func (tx *Tx) Add(st Stmt, opts ...Option) int {
+// the ExpectedRows option; the others belong to Transaction. A statement that cannot be built, or
+// an argument that cannot be sent, makes Commit fail and send nothing.
+func (tx *Tx) Add(st Statement, opts ...Option) int {
 	ws, err := toWireStmt(st, apply(opts).expectedRows)
 	if err != nil && tx.err == nil {
 		tx.err = err
@@ -251,7 +265,7 @@ func (tx *Tx) Commit(ctx context.Context) error {
 // ORDER BY key LIMIT <page size>, so the cursor column must be among its selected columns. Give
 // it a statement with no ORDER BY, LIMIT or OFFSET of its own: Python refuses those, and Stream
 // sees SQL text, so it cannot.
-func Stream(ctx context.Context, st Stmt, fn func([]Row) error, opts ...Option) error {
+func Stream(ctx context.Context, st Statement, fn func([]Row) error, opts ...Option) error {
 	o := apply(opts)
 	if o.expectedRows != nil {
 		return &AgentDbError{Message: "stream() takes no expected_rows: it reads pages and guards no statement", StatementIndex: -1}
@@ -259,13 +273,17 @@ func Stream(ctx context.Context, st Stmt, fn func([]Row) error, opts ...Option) 
 	if o.pageSize < 1 {
 		return &AgentDbError{Message: fmt.Sprintf("stream() needs a page size of at least 1, not %d", o.pageSize), StatementIndex: -1}
 	}
+	text, err := render(st)
+	if err != nil {
+		return err
+	}
 	quoted := `"` + strings.ReplaceAll(o.key, `"`, `""`) + `"`
 	// What ends the statement must not break the parentheses put around it: a final ";" is
 	// dropped, and the line break below lets a final "--" comment end before the ")".
-	inner := strings.TrimRight(st.SQL, "; \t\r\n")
+	inner := strings.TrimRight(text.SQL, "; \t\r\n")
 	var cursor any
 	for {
-		args := append([]any(nil), st.Args...)
+		args := append([]any(nil), text.Args...)
 		where := ""
 		if cursor != nil {
 			args = append(args, cursor)

@@ -29,7 +29,8 @@ behaviour is the reference, and Go copies its quirks rather than fixing them, un
   underscores (`action_executor` is `actionexecutor`); a class member carries its class (`ExecutionMode.INLINE` is
   `ExecutionModeInline`); a constructor `Thing(...)` is `NewThing(...)`; a keyword argument is an option function of
   the same name. Only a clash with another Go name is a reason to differ, and the name's comment says so.
-- Go uses the standard library only, and its module path keeps `/v2` (Go's rule for major version 2 and up).
+- Go uses the standard library and one more module, squirrel: dataset statements are written with it, as Python's
+  are with SQLAlchemy. Its module path keeps `/v2` (Go's rule for major version 2 and up).
 - One version for both: a release tags `X.Y.Z` (Python, from `python/pyproject.toml`) and `go/vX.Y.Z` on the same
   commit (`.github/workflows/version-bump.yml`).
 

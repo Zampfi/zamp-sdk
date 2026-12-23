@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
+
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
 	"github.com/Zampfi/zamp-sdk/go/v2/db/datasets"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
@@ -161,55 +163,150 @@ func TestCreateDescribesBack(t *testing.T) {
 	}
 }
 
-// fakeBuilder stands in for a query builder such as squirrel: anything with ToSql.
-type fakeBuilder struct {
-	sql  string
-	args []any
-	err  error
+// sent gives the statements of the last agent_db_execute_sql request, as they went out.
+func sent(t *testing.T, p *ztest.Pantheon) string {
+	t.Helper()
+	r, ok := p.Last(datasets.ActionExecuteSql)
+	if !ok {
+		t.Fatal("nothing was sent")
+	}
+	return string(r.Raw)
 }
 
-func (b fakeBuilder) ToSql() (string, []any, error) { return b.sql, b.args, b.err }
-
-func TestQueryAndFromTakeAQueryBuilder(t *testing.T) {
+func TestASquirrelStatementIsSentWithPostgresPlaceholders(t *testing.T) {
 	p := ztest.New(t)
-	sent := 0
-	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply {
-		sent++
-		return ztest.OK(rows(map[string]any{"id": 7}))
-	})
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows(map[string]any{"id": 7})) })
 	ctx := p.Context(context.Background())
-	q := fakeBuilder{sql: "SELECT id FROM t WHERE status = $1 AND amount > $2", args: []any{"PENDING", 100}}
 
-	got, err := datasets.Query(ctx, q, datasets.MaxResultRows(5))
+	// Written as squirrel writes it, with no placeholder setting.
+	got, err := datasets.Execute(ctx, sq.Select("id").From("t").Where(sq.Eq{"status": "PENDING"}).Where(sq.Gt{"amount": 100}), datasets.MaxResultRows(5))
 	if err != nil || len(got) != 1 {
 		t.Fatalf("%v %v", got, err)
 	}
-	r, _ := p.Last(datasets.ActionExecuteSql)
-	if !strings.Contains(string(r.Raw), `"sql": "SELECT id FROM t WHERE status = $1 AND amount > $2", "args": ["PENDING", 100]`) ||
-		!strings.Contains(string(r.Raw), `"max_result_rows": 5`) {
-		t.Fatalf("body %s", r.Raw)
+	if body := sent(t, p); !strings.Contains(body, `"sql": "SELECT id FROM t WHERE status = $1 AND amount > $2", "args": ["PENDING", 100]`) ||
+		!strings.Contains(body, `"max_result_rows": 5`) {
+		t.Fatalf("body %s", body)
 	}
 
-	// From gives a Stmt, so the same statement can go into a transaction.
-	st, err := datasets.From(q)
-	if err != nil || st.SQL != q.sql || len(st.Args) != 2 {
-		t.Fatalf("%#v %v", st, err)
+	// A subquery keeps the numbers in order, a list becomes one placeholder per item, and "??"
+	// is squirrel's way to write a "?" that is not a placeholder.
+	inner := sq.Select("t_id").From("u").Where(sq.Eq{"flag": true})
+	q := sq.Select("id").From("t").
+		Where(sq.Eq{"kind": []string{"a", "b"}}).
+		Where(sq.Expr("id IN (?)", inner)).
+		Where(sq.Expr("tags ?? ?", "x"))
+	if _, err := datasets.Execute(ctx, q); err != nil {
+		t.Fatal(err)
 	}
+	if body := sent(t, p); !strings.Contains(body, `"sql": "SELECT id FROM t WHERE kind IN ($1,$2) AND id IN (SELECT t_id FROM u WHERE flag = $3) AND tags ? $4", "args": ["a", "b", true, "x"]`) {
+		t.Fatalf("body %s", body)
+	}
+
+	// A statement already set to dollar placeholders goes out the same.
+	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
+	if _, err := datasets.Execute(ctx, psql.Select("id").From("t").Where(sq.Eq{"status": "PENDING"})); err != nil {
+		t.Fatal(err)
+	}
+	if body := sent(t, p); !strings.Contains(body, `"sql": "SELECT id FROM t WHERE status = $1", "args": ["PENDING"]`) {
+		t.Fatalf("body %s", body)
+	}
+
+	// SQL text is sent as written: a "?" in it is left alone.
+	if _, err := datasets.Execute(ctx, datasets.S(`SELECT id FROM t WHERE tags ? $1`, "x")); err != nil {
+		t.Fatal(err)
+	}
+	if body := sent(t, p); !strings.Contains(body, `"sql": "SELECT id FROM t WHERE tags ? $1", "args": ["x"]`) {
+		t.Fatalf("body %s", body)
+	}
+}
+
+func TestATransactionAndAStreamTakeSquirrelStatements(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(r ztest.Request) ztest.Reply {
+		n := len(r.Params["statements"].([]any))
+		results := make([]any, n)
+		for i := range results {
+			results[i] = map[string]any{"rows": []any{map[string]any{"id": 1}}, "row_count": 1}
+		}
+		return ztest.OK(map[string]any{"results": results})
+	})
+	ctx := p.Context(context.Background())
+
 	tx := datasets.Transaction()
-	tx.Add(st, datasets.ExpectedRows(1))
+	tx.Add(sq.Insert("t").Columns("a", "b").Values(1, "x").Values(2, "y"))
+	tx.Add(sq.Update("t").Set("a", 3).Where(sq.Eq{"id": 7}), datasets.ExpectedRows(1))
+	tx.Add(sq.Delete("t").Where(sq.Eq{"id": 8}))
+	tx.Add(datasets.S(`UPDATE t SET a = a + 1 WHERE id = $1`, 9))
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := p.Last(datasets.ActionExecuteSql); !strings.Contains(string(r.Raw), `"expected_rows": 1`) {
-		t.Fatalf("body %s", r.Raw)
+	want := `"statements": [{"sql": "INSERT INTO t (a,b) VALUES ($1,$2),($3,$4)", "args": [1, "x", 2, "y"]}, ` +
+		`{"sql": "UPDATE t SET a = $1 WHERE id = $2", "args": [3, 7], "expected_rows": 1}, ` +
+		`{"sql": "DELETE FROM t WHERE id = $1", "args": [8]}, ` +
+		`{"sql": "UPDATE t SET a = a + 1 WHERE id = $1", "args": [9]}]`
+	if body := sent(t, p); !strings.Contains(body, want) {
+		t.Fatalf("body %s", body)
 	}
 
-	// A statement that cannot be built fails as a *datasets.AgentDbError and nothing is sent.
-	before := sent
-	_, err = datasets.Query(ctx, fakeBuilder{err: errors.New("update statements must have at least one Set clause")})
-	var e *datasets.AgentDbError
-	if !errors.As(err, &e) || e.StatementIndex != -1 || !strings.Contains(err.Error(), "at least one Set clause") || sent != before {
-		t.Fatalf("got %#v, sent %d of %d", err, sent, before)
+	// Stream puts its page cursor after the statement's own arguments.
+	calls := 0
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply {
+		if calls++; calls == 1 {
+			return ztest.OK(rows(map[string]any{"id": 1}))
+		}
+		return ztest.OK(rows())
+	})
+	pages := 0
+	err := datasets.Stream(ctx, sq.Select("id").From("t").Where(sq.Eq{"status": "PENDING"}),
+		func([]datasets.Row) error { pages++; return nil }, datasets.PageSize(1))
+	if err != nil || pages != 1 || calls != 2 {
+		t.Fatalf("%v after %d pages and %d calls", err, pages, calls)
+	}
+	if body := sent(t, p); !strings.Contains(body, `"sql": "SELECT * FROM (SELECT id FROM t WHERE status = $1\n) AS _zamp_page WHERE _zamp_page.\"id\" > $2 ORDER BY _zamp_page.\"id\" LIMIT 1", "args": ["PENDING", 1]`) {
+		t.Fatalf("body %s", body)
+	}
+}
+
+// otherStatement is a statement that is neither squirrel's nor S: anything with ToSql is taken.
+type otherStatement struct {
+	sql  string
+	args []any
+}
+
+func (o otherStatement) ToSql() (string, []any, error) { return o.sql, o.args, nil }
+
+func TestAStatementThatCannotBeBuiltSendsNothing(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows(map[string]any{"id": 7})) })
+	ctx := p.Context(context.Background())
+	noSet := sq.Update("t").Where(sq.Eq{"id": 7}) // squirrel refuses an update with nothing to set
+
+	refused := func(what string, err error) {
+		t.Helper()
+		var e *datasets.AgentDbError
+		if !errors.As(err, &e) || e.StatementIndex != -1 || len(p.Requests()) != 0 {
+			t.Fatalf("%s: got %#v after %d requests", what, err, len(p.Requests()))
+		}
+	}
+	_, err := datasets.Execute(ctx, noSet)
+	refused("Execute", err)
+	if !strings.Contains(err.Error(), "at least one Set clause") {
+		t.Fatalf("%v", err)
+	}
+	tx := datasets.Transaction()
+	tx.Add(sq.Insert("t").Columns("a").Values(1))
+	tx.Add(noSet)
+	refused("Commit", tx.Commit(ctx))
+	refused("Stream", datasets.Stream(ctx, noSet, func([]datasets.Row) error { return nil }))
+	_, err = datasets.Execute(ctx, nil)
+	refused("no statement", err)
+
+	// Any other type with ToSql is sent as it renders itself.
+	if _, err := datasets.Execute(ctx, otherStatement{sql: "SELECT id FROM t WHERE a = $1", args: []any{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if body := sent(t, p); !strings.Contains(body, `"sql": "SELECT id FROM t WHERE a = $1", "args": [1]`) {
+		t.Fatalf("body %s", body)
 	}
 }
 
