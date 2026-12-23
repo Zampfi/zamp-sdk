@@ -4,7 +4,7 @@ One set of cases, run against both SDKs. A case gives a stub platform its answer
 SDK must send and do; both SDKs must pass every case. A behaviour change lands with a case in the
 same pull request.
 
-The files are the modules both SDKs have: `platform` (action calls), `db` (datasets) and `context`. A
+The files are the modules both SDKs have: `platform` (action calls), `datasets` and `context`. A
 Python-only module has no cases here, only Python's own tests; the pull request that ports it to Go adds
 its file and the call kinds it needs to both runners. The cases live here; each runner lives with its SDK.
 

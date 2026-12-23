@@ -140,3 +140,29 @@ func ReprString(s string) string {
 	b.WriteByte(quote)
 	return b.String()
 }
+
+// Object is the members of raw when it is a JSON object, and nil when it is anything else.
+func Object(raw json.RawMessage) map[string]json.RawMessage {
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &m)
+	return m
+}
+
+// Truthy is Python's bool() of a JSON value.
+func Truthy(raw json.RawMessage) bool {
+	v, _ := decode(raw)
+	switch x := v.(type) {
+	case bool:
+		return x
+	case string:
+		return x != ""
+	case json.Number:
+		f, _ := x.Float64()
+		return f != 0
+	case []any:
+		return len(x) > 0
+	case *ordered:
+		return len(x.keys) > 0
+	}
+	return false
+}

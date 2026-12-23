@@ -172,8 +172,9 @@ func ExecuteRaw(ctx context.Context, actionName string, params any, opts ...Opti
 	if string(paramsJSON) == "null" {
 		paramsJSON = json.RawMessage("{}")
 	}
-	if t := bytes.TrimSpace(paramsJSON); len(t) == 0 || t[0] != '{' {
-		// Python takes a dict and nothing else; the platform's request model does too.
+	if !bytes.HasPrefix(paramsJSON, []byte("{")) {
+		// Marshal wrote valid JSON, so its first byte says what it is. Python takes a dict and
+		// nothing else; the platform's request model does too.
 		return nil, &HttpClientError{Kind: KindValueError, Message: fmt.Sprintf("params must be a JSON object (a struct or a map), or nil for none, not %T", params)}
 	}
 	cfg, err := core.ResolveConfig(ctx, o.baseURL, o.authToken)

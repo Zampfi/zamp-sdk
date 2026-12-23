@@ -148,11 +148,23 @@ func ResolveContext(ctx context.Context) map[string]string {
 	return out
 }
 
-// uuidRE is the forms pydantic's UUID accepts: 32 hex digits, or hyphenated 8-4-4-4-12 bare, in
-// braces, or after "urn:uuid:".
-const hyphenated = `[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`
+var hyphenatedUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-var uuidRE = regexp.MustCompile(`^(?:[0-9a-fA-F]{32}|` + hyphenated + `|\{` + hyphenated + `\}|urn:uuid:` + hyphenated + `)$`)
+// canonicalUUID gives a UUID in its usual form (lower case, 8-4-4-4-12), and whether s is one.
+// It takes the forms pydantic's UUID takes: 32 hex digits, or 8-4-4-4-12 bare, in braces, or
+// after "urn:uuid:".
+func canonicalUUID(s string) (string, bool) {
+	switch {
+	case len(s) == 32:
+		s = s[:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:]
+	case strings.HasPrefix(s, "urn:uuid:"):
+		s = strings.TrimPrefix(s, "urn:uuid:")
+	case strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}"):
+		s = s[1 : len(s)-1]
+	}
+	s = strings.ToLower(s)
+	return s, hyphenatedUUID.MatchString(s)
+}
 
 // ResolveChannelContext is the caller's full channel context, or nil. Best effort: anything
 // partial or invalid is nil, so the action goes through without one (the Python SDK validates
@@ -169,11 +181,10 @@ func ResolveChannelContext(ctx context.Context) *ChannelContext {
 	if ct != ChannelTypeConversation && ct != ChannelTypeTask {
 		return nil
 	}
-	if !uuidRE.MatchString(v["channel_id"]) {
+	channelID, ok := canonicalUUID(v["channel_id"])
+	if !ok {
 		return nil
 	}
-	hex := strings.NewReplacer("urn:uuid:", "", "{", "", "}", "", "-", "").Replace(v["channel_id"])
-	hex = strings.ToLower(hex)
 	mode := ToolExecutionMode(v["tool_execution_mode"])
 	switch mode {
 	case "":
@@ -183,7 +194,7 @@ func ResolveChannelContext(ctx context.Context) *ChannelContext {
 		return nil
 	}
 	return &ChannelContext{
-		ChannelType: ct, ChannelId: hex[0:8] + "-" + hex[8:12] + "-" + hex[12:16] + "-" + hex[16:20] + "-" + hex[20:32],
+		ChannelType: ct, ChannelId: channelID,
 		StreamingId: v["streaming_id"], MessageId: v["message_id"], ToolCallId: v["tool_call_id"], RunId: v["run_id"],
 		ToolExecutionMode: mode,
 	}

@@ -233,7 +233,9 @@ func write(w http.ResponseWriter, reply Reply, id string) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(reply.HTTPStatus)
+	if reply.HTTPStatus != 0 { // a Reply written without one answers 200
+		w.WriteHeader(reply.HTTPStatus)
+	}
 	_ = json.NewEncoder(w).Encode(body)
 }
 

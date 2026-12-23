@@ -3,7 +3,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -340,32 +339,26 @@ func ambientRunHeaders(ctx context.Context) map[string]string {
 
 // ── HTTP ──────────────────────────────────────────────────────────────────────────────────────
 
-var (
-	httpOnce   sync.Once
-	httpClient *http.Client
-	sleepMu    sync.Mutex
-	sleepFn    = realSleep
-	timeoutFn  = func(d time.Duration) time.Duration { return d }
-)
+// httpClient is shared by every call. No proxy from the environment: the Python SDK's aiohttp
+// session does not read one either.
+var httpClient = &http.Client{CheckRedirect: checkRedirect, Transport: &http.Transport{
+	DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:   true,
+	MaxIdleConnsPerHost: 8,
+	// A kept connection is used again only within a second. Servers and proxies keep an idle
+	// connection for several seconds at the least, so a request never goes out on one that the
+	// other side has just closed: it would fail with no way to tell whether it ran, and a POST
+	// cannot be sent twice. Python opens a connection per request.
+	IdleConnTimeout:     time.Second,
+	TLSHandshakeTimeout: 10 * time.Second,
+}}
 
-func sharedClient() *http.Client {
-	httpOnce.Do(func() {
-		// No proxy from the environment: the Python SDK's aiohttp session does not read one either.
-		httpClient = &http.Client{CheckRedirect: checkRedirect, Transport: &http.Transport{
-			Proxy:               nil,
-			DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-			ForceAttemptHTTP2:   true,
-			MaxIdleConnsPerHost: 8,
-			// A kept connection is used again only within a second. Servers and proxies keep an
-			// idle connection for several seconds at the least, so a request never goes out on
-			// one that the other side has just closed: it would fail with no way to tell whether
-			// it ran, and a POST cannot be sent twice. Python opens a connection per request.
-			IdleConnTimeout:     time.Second,
-			TLSHandshakeTimeout: 10 * time.Second,
-		}}
-	})
-	return httpClient
-}
+// The waits and the request timeout, replaceable by tests.
+var (
+	sleepMu   sync.Mutex
+	sleepFn   = realSleep
+	timeoutFn = func(d time.Duration) time.Duration { return d }
+)
 
 // checkRedirect follows a redirect as net/http does (at most 10), but the token goes only to the
 // origin it was sent to: another scheme, host or port gets the request without it, as in the
@@ -452,36 +445,25 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := sharedClient().Do(req)
-	if err != nil {
-		if stop := caller.Err(); stop != nil {
-			return nil, stop // the caller stopped the call: its own error, not a failed call
-		}
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
-			// aiohttp raises a bare TimeoutError, whose text is empty.
-			return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Request timed out: ", Err: err}
-		}
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), Err: err}
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
-	if err != nil {
-		if stop := caller.Err(); stop != nil {
-			return nil, stop
-		}
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
-			return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Request timed out: ", Err: err}
-		}
+	status, data, err := send(req)
+	switch {
+	case err == nil:
+	case caller.Err() != nil:
+		return nil, caller.Err() // the caller stopped the call: its own error, not a failed call
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil:
+		// aiohttp raises a bare TimeoutError, whose text is empty.
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Request timed out: ", Err: err}
+	default:
 		// No status: an answer that could not be read is a network error and is not retried,
 		// whatever its status line said (Python's client never sees that status).
 		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), Err: err}
 	}
 	if int64(len(data)) > maxResponseBytes {
-		return nil, &HttpClientError{Kind: KindHttpClientError, StatusCode: resp.StatusCode,
+		return nil, &HttpClientError{Kind: KindHttpClientError, StatusCode: status,
 			Message: fmt.Sprintf("the answer of %s %s is larger than %d MiB, the most the Go SDK reads: ask for less in one call", method, url, maxResponseBytes>>20)}
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		msg := fmt.Sprintf("HTTP %d from %s", resp.StatusCode, url)
+	if status < 200 || status >= 400 {
+		msg := fmt.Sprintf("HTTP %d from %s", status, url)
 		var top map[string]json.RawMessage
 		if json.Unmarshal(data, &top) == nil {
 			var m string
@@ -489,14 +471,14 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 				msg += ": " + strings.TrimSpace(m)
 			}
 		}
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: msg, StatusCode: resp.StatusCode, ResponseBody: string(data)}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: msg, StatusCode: status, ResponseBody: string(data)}
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), StatusCode: resp.StatusCode, ResponseBody: string(data), Err: err}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), StatusCode: status, ResponseBody: string(data), Err: err}
 	}
-	if raw, ok := top["error"]; ok && !isNull(raw) {
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: errorText(raw), StatusCode: resp.StatusCode, ResponseBody: string(data)}
+	if raw, ok := top["error"]; ok && string(raw) != "null" {
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: errorText(raw), StatusCode: status, ResponseBody: string(data)}
 	}
 	if raw, ok := top["data"]; ok {
 		return map[string]json.RawMessage{"payload": raw}, nil
@@ -504,21 +486,24 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 	return top, nil
 }
 
+// send makes the request and reads the whole answer, up to one byte past the most the SDK takes.
+func send(req *http.Request) (status int, data []byte, err error) {
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	data, err = io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	return resp.StatusCode, data, err
+}
+
 // errorText is the Python client's reading of a non-null "error": an object's "message" (as
 // str() of whatever it holds), else str() of the value itself.
 func errorText(raw json.RawMessage) string {
-	var obj map[string]json.RawMessage
-	if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '{' && json.Unmarshal(t, &obj) == nil {
-		if m, ok := obj["message"]; ok {
-			return pyjson.Str(m)
-		}
+	if m, ok := pyjson.Object(raw)["message"]; ok {
+		return pyjson.Str(m)
 	}
 	return pyjson.Str(raw)
-}
-
-func isNull(raw json.RawMessage) bool {
-	t := bytes.TrimSpace(raw)
-	return len(t) == 0 || string(t) == "null"
 }
 
 func (c *client) postWithRetry(ctx context.Context, b body) (map[string]json.RawMessage, error) {
@@ -536,7 +521,7 @@ func (c *client) postWithRetry(ctx context.Context, b body) (map[string]json.Raw
 			return nil, fmt.Errorf("stopped while retrying POST %s after %q: %w", ActionsRoute, err.Error(), serr)
 		}
 		elapsed += interval
-		interval = minDuration(time.Duration(float64(interval)*PostRetryBackoffCoefficient), PostRetryMaxInterval)
+		interval = min(time.Duration(float64(interval)*PostRetryBackoffCoefficient), PostRetryMaxInterval)
 	}
 }
 
@@ -553,21 +538,18 @@ func (c *client) poll(ctx context.Context, id, action string, limit time.Duratio
 			var pe *HttpClientError
 			if errors.As(err, &pe) {
 				if pe.StatusCode >= 500 {
-					interval = minDuration(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
+					interval = min(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
 					continue
 				}
 				pe.ActionId = id // the action exists and may still be running: only the poll failed
 			}
 			return nil, stopped(err, "while waiting for action "+id)
 		}
-		status, err := requiredString(data, "status")
-		if err != nil {
-			return nil, err
-		}
-		if ActionStatus(status) != ActionStatusRunning || string(bytes.TrimSpace(data["status"]))[0] != '"' {
+		// Anything but a status of RUNNING ends the wait, a missing status included.
+		if ActionStatus(pyjson.Str(data["status"])) != ActionStatusRunning {
 			return resultOrError(data, id, action)
 		}
-		interval = minDuration(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
+		interval = min(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
 	}
 	return nil, &HttpClientError{Kind: KindTimeoutError, ActionId: id,
 		Message: fmt.Sprintf("Action %s did not complete within %ss", id, pyjson.FloatRepr(seconds(limit)))}
@@ -579,10 +561,9 @@ func resultOrError(data map[string]json.RawMessage, id, action string) (json.Raw
 	if err != nil {
 		return nil, err
 	}
+	// A status that is not a JSON string reads as Python's str() of it ("5", "None", "['x']"),
+	// which is none of the statuses below.
 	status := ActionStatus(text)
-	if t := bytes.TrimSpace(data["status"]); len(t) == 0 || t[0] != '"' {
-		status = "\x00" + status // not a string: no status compares equal to it
-	}
 	switch status {
 	case ActionStatusCompleted:
 		if raw, ok := data["result"]; ok {
@@ -591,7 +572,7 @@ func resultOrError(data map[string]json.RawMessage, id, action string) (json.Raw
 		return json.RawMessage("null"), nil
 	case ActionStatusApprovalRequired:
 		policy, ok := data["policy_result_id"]
-		if !ok || !truthy(policy) {
+		if !ok || !pyjson.Truthy(policy) {
 			return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status,
 				Message: fmt.Sprintf("Action %s APPROVAL_REQUIRED without a policy_result_id", id)}
 		}
@@ -606,22 +587,8 @@ func resultOrError(data map[string]json.RawMessage, id, action string) (json.Raw
 		return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status,
 			Message: fmt.Sprintf("Action %s %s: %s", id, status, text)}
 	}
-	return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: ActionStatus(strings.TrimPrefix(string(status), "\x00")),
-		Message: fmt.Sprintf("Action %s unexpected status: %s", id, pyjson.Str(data["status"]))}
-}
-
-// truthy is Python's bool() of a JSON value.
-func truthy(raw json.RawMessage) bool {
-	switch t := string(bytes.TrimSpace(raw)); t {
-	case "", "null", "false", `""`, "0", "[]", "{}":
-		return false
-	default:
-		if f, err := strconv.ParseFloat(t, 64); err == nil {
-			return f != 0
-		}
-		return !(strings.HasPrefix(t, "{") && strings.TrimSpace(t[1:len(t)-1]) == "") &&
-			!(strings.HasPrefix(t, "[") && strings.TrimSpace(t[1:len(t)-1]) == "")
-	}
+	return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status,
+		Message: fmt.Sprintf("Action %s unexpected status: %s", id, text)}
 }
 
 // seconds is d as Python's timedelta.total_seconds() gives it: whole microseconds over a million
@@ -636,13 +603,6 @@ func stopped(err error, doing string) error {
 		return err
 	}
 	return fmt.Errorf("stopped %s: %w", doing, err)
-}
-
-func minDuration(a, b time.Duration) time.Duration {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // HaltForApproval stops the process: the marker line on stdout, then exit 43. The platform runs

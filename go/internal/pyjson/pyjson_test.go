@@ -60,3 +60,22 @@ func TestStrAndRepr(t *testing.T) {
 		t.Errorf("ReprString = %s", got)
 	}
 }
+
+func TestTruthyAndObject(t *testing.T) {
+	for raw, want := range map[string]bool{
+		`null`: false, `false`: false, `true`: true, `""`: false, `" "`: true, `0`: false, `0.00`: false, `-0`: false,
+		`0e5`: false, `1e-9`: true, `[]`: false, `[ ]`: false, `[0]`: true, `{}`: false, `{ }`: false, `{"a": null}`: true, ``: false,
+	} {
+		if got := Truthy(json.RawMessage(raw)); got != want {
+			t.Errorf("Truthy(%s) = %v, want %v", raw, got, want)
+		}
+	}
+	if m := Object(json.RawMessage(` {"a": 1, "b": [2]} `)); len(m) != 2 || string(m["b"]) != `[2]` {
+		t.Errorf("Object of an object: %v", m)
+	}
+	for _, raw := range []string{`[1]`, `"x"`, `null`, `5`, ``, `{"a"`} {
+		if m := Object(json.RawMessage(raw)); m["a"] != nil {
+			t.Errorf("Object(%s) = %v, want no members", raw, m)
+		}
+	}
+}

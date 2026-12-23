@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"reflect"
 	"time"
 )
@@ -154,8 +153,10 @@ func isoformat(t time.Time) string {
 func interval(d time.Duration) string {
 	micros := d.Microseconds()
 	const day = int64(86400 * 1e6)
-	days := int64(math.Floor(float64(micros) / float64(day)))
-	rest := micros - days*day
+	days, rest := micros/day, micros%day
+	if rest < 0 { // Python's timedelta keeps seconds and microseconds positive
+		days, rest = days-1, rest+day
+	}
 	return fmt.Sprintf("%d days %d seconds %d microseconds", days, rest/1_000_000, rest%1_000_000)
 }
 

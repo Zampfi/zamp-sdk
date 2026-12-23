@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
-	"unicode/utf8"
 )
 
 // Dumps is json.dumps(v).
@@ -124,8 +123,6 @@ func Quote(s string) string {
 			b.WriteString(`\f`)
 		default:
 			switch {
-			case r == utf8.RuneError:
-				b.WriteString(`\ufffd`)
 			case r < 0x20 || r > 0x7e:
 				if r > 0xffff {
 					hi, lo := utf16.EncodeRune(r)
@@ -168,36 +165,16 @@ func FloatRepr(f float64) string {
 	case math.IsNaN(f):
 		return "NaN"
 	}
-	e := strconv.FormatFloat(f, 'e', -1, 64) // d.ddde±XX
-	mant, expText, _ := strings.Cut(e, "e")
-	exp, _ := strconv.Atoi(expText)
-	neg := strings.HasPrefix(mant, "-")
-	mant = strings.TrimPrefix(mant, "-")
-	digits := strings.Replace(mant, ".", "", 1)
-	sign := ""
-	if neg {
-		sign = "-"
+	// Python writes an exponent below 1e-4 and from 1e16 up, in the form Go's 'e' also writes
+	// (1e-05, 1.5e+16), and a plain decimal with at least one digit after the point otherwise.
+	if a := math.Abs(f); a != 0 && (a < 1e-4 || a >= 1e16) {
+		return strconv.FormatFloat(f, 'e', -1, 64)
 	}
-	if exp < -4 || exp >= 16 {
-		m := digits[:1]
-		if len(digits) > 1 {
-			m += "." + digits[1:]
-		}
-		es := "+"
-		if exp < 0 {
-			es, exp = "-", -exp
-		}
-		return fmt.Sprintf("%s%se%s%02d", sign, m, es, exp)
+	s := strconv.FormatFloat(f, 'f', -1, 64)
+	if !strings.Contains(s, ".") {
+		s += ".0"
 	}
-	var s string
-	if exp < 0 {
-		s = "0." + strings.Repeat("0", -exp-1) + digits
-	} else if len(digits) <= exp+1 {
-		s = digits + strings.Repeat("0", exp+1-len(digits)) + ".0"
-	} else {
-		s = digits[:exp+1] + "." + digits[exp+1:]
-	}
-	return sign + s
+	return s
 }
 
 // Float marshals as a Python float (5 -> 5.0): for the SDK's own float fields.

@@ -530,3 +530,30 @@ func TestStreamTakesAStatementWithAnEndingOrAComment(t *testing.T) {
 		}
 	}
 }
+
+func TestADurationIsSentAsPythonWritesATimedelta(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows()) })
+	ctx := p.Context(context.Background())
+	const day = 24 * time.Hour
+	// Below zero the days go down and the rest stays positive, as in Python's timedelta.
+	_, err := datasets.Execute(ctx, datasets.S(`SELECT $1, $2, $3, $4`, -time.Microsecond, -day, 36*time.Hour+1500*time.Millisecond, 104250*day-time.Microsecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"args": ["-1 days 86399 seconds 999999 microseconds", "-1 days 0 seconds 0 microseconds", "1 days 43201 seconds 500000 microseconds", "104249 days 86399 seconds 999999 microseconds"]`
+	if body := sent(t, p); !strings.Contains(body, want) {
+		t.Fatalf("body %s", body)
+	}
+}
+
+func TestAStubReplyWithoutAStatusAnswers200(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply {
+		return ztest.Reply{Body: map[string]any{"status": "COMPLETED", "result": rows(map[string]any{"id": 1}), "error": nil}}
+	})
+	got, err := datasets.Execute(p.Context(context.Background()), datasets.S(`SELECT id FROM t`))
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%v %v", got, err)
+	}
+}

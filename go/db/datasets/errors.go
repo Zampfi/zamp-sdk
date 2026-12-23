@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
 )
@@ -44,13 +43,6 @@ func (e *AgentDbError) Error() string {
 // status of a 429).
 func (e *AgentDbError) Unwrap() error { return e.Err }
 
-var (
-	errorREOnce  sync.Once
-	sqlstateRE   *regexp.Regexp
-	stmtIndexRE  *regexp.Regexp
-	actionTextRE *regexp.Regexp
-)
-
 // Cross-repo contract with the platform, which writes
 //
 //	"statement 3 failed [sqlstate=23505]: ..."                (per statement)
@@ -58,15 +50,14 @@ var (
 //
 // and the executor's "Action <id> <status>: <error>" wrapper. Tokens match independently and
 // tolerantly (the Python SDK's regexes), so a changed shape degrades to a plain message.
-func compileErrorREs() {
-	sqlstateRE = regexp.MustCompile(`(?i)sqlstate[=:]\s*([0-9A-Za-z]{5})\b`)
-	stmtIndexRE = regexp.MustCompile(`(?i)statement[\s_](?:index[=:]\s*)?(\d+)`)
+var (
+	sqlstateRE   = regexp.MustCompile(`(?i)sqlstate[=:]\s*([0-9A-Za-z]{5})\b`)
+	stmtIndexRE  = regexp.MustCompile(`(?i)statement[\s_](?:index[=:]\s*)?(\d+)`)
 	actionTextRE = regexp.MustCompile(`(?s)^Action\s+(\S+)\s+(\S+?):\s*(.*)`)
-}
+)
 
 // parseError builds an *AgentDbError from a platform failure text.
 func parseError(text string, cause error) *AgentDbError {
-	errorREOnce.Do(compileErrorREs)
 	e := &AgentDbError{Message: text, StatementIndex: -1, Err: cause}
 	if m := actionTextRE.FindStringSubmatch(text); m != nil {
 		e.ActionId, e.ActionStatus, e.Message = m[1], actionexecutor.ActionStatus(m[2]), m[3]

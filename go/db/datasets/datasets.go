@@ -422,32 +422,26 @@ func call(ctx context.Context, action string, params any, mode actionexecutor.Ex
 		}
 		return nil, parseError(err.Error(), err)
 	}
-	top := map[string]json.RawMessage{}
-	if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '{' {
-		_ = json.Unmarshal(t, &top)
-	}
+	top := pyjson.Object(raw)
 	// A result shaped like the gateway's envelope {"id","status","result",...} is unwrapped.
 	_, hasID := top["id"]
 	_, hasStatus := top["status"]
 	_, hasResult := top["result"]
 	if hasID && hasStatus && hasResult {
-		if status := pyjson.Str(top["status"]); status != string(actionexecutor.ActionStatusCompleted) || string(bytes.TrimSpace(top["status"]))[0] != '"' {
+		if status := pyjson.Str(top["status"]); status != string(actionexecutor.ActionStatusCompleted) {
 			text := "unknown error"
-			if e, ok := top["error"]; ok && truthy(e) {
+			if e := top["error"]; pyjson.Truthy(e) {
 				text = pyjson.Str(e)
 			}
 			return nil, parseError(fmt.Sprintf("Action %s %s: %s", pyjson.Str(top["id"]), status, text), nil)
 		}
 		raw = top["result"]
-		top = map[string]json.RawMessage{}
-		if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '{' {
-			_ = json.Unmarshal(t, &top)
-		}
+		top = pyjson.Object(raw)
 	}
 	// agent_db_execute_sql reports a failed body as {"success": false, "error": "..."}.
-	if s, ok := top["success"]; ok && string(bytes.TrimSpace(s)) == "false" {
+	if string(top["success"]) == "false" {
 		text := action + " failed"
-		if e, ok := top["error"]; ok && truthy(e) {
+		if e := top["error"]; pyjson.Truthy(e) {
 			text = pyjson.Str(e)
 		}
 		return nil, parseError(text, nil)
@@ -455,18 +449,9 @@ func call(ctx context.Context, action string, params any, mode actionexecutor.Ex
 	return raw, nil
 }
 
-func truthy(raw json.RawMessage) bool {
-	switch string(bytes.TrimSpace(raw)) {
-	case "", "null", "false", `""`, "0", "0.0", "[]", "{}":
-		return false
-	}
-	return true
-}
-
+// decode reads a result into out, keeping every digit of a number. A null result leaves out as
+// it is.
 func decode(raw json.RawMessage, out any) error {
-	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
-		return nil
-	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	return dec.Decode(out)
