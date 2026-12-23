@@ -43,7 +43,7 @@ cd ..
 # Go SDK (unit tests, the spec test, and the Go conformance runner)
 cd go && test -z "$(gofmt -l .)" && go vet ./... && go test ./... -count=1 && cd ..
 # Conformance on the Python SDK, and the parity table
-(cd python && poetry run python conformance/run.py)
+(cd python && poetry run python conformance/conformance_test.py)
 python3 tools/parity_check.py
 # Repository hooks
 (cd python && poetry run pre-commit run --all-files)

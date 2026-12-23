@@ -1,5 +1,5 @@
 {
- "about": "Conformance cases shared by the Python and the Go SDK; format in ../README.md. Runners: python/conformance/run.py and go/conformance/conformance_test.go.",
+ "about": "Conformance cases shared by the Python and the Go SDK; format in ../README.md. Runners: python/conformance/conformance_test.py and go/conformance/conformance_test.go.",
  "cases": [
   {
    "name": "inline_completed",

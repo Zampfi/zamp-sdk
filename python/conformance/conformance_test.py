@@ -1,6 +1,6 @@
 """Run the conformance cases against the Python SDK (zamp_sdk importable: installed, or on PYTHONPATH).
 
-    python python/conformance/run.py [cases dir or file ...]
+    python python/conformance/conformance_test.py [cases dir or file ...]
 
 Each case starts a stub platform that answers requests from the case's `responses` in order and
 records them, runs one SDK call, and checks the requests, the result or error, the exit code and
