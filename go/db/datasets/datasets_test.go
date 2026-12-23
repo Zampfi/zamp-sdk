@@ -211,6 +211,22 @@ func TestASquirrelStatementIsSentWithPostgresPlaceholders(t *testing.T) {
 		t.Fatalf("body %s", body)
 	}
 
+	// A pointer to a statement is the statement.
+	byPointer := sq.Select("id").From("t").Where(sq.Eq{"status": "PENDING"})
+	if _, err := datasets.Execute(ctx, &byPointer); err != nil {
+		t.Fatal(err)
+	}
+	if body := sent(t, p); !strings.Contains(body, `"sql": "SELECT id FROM t WHERE status = $1", "args": ["PENDING"]`) {
+		t.Fatalf("body %s", body)
+	}
+	text := datasets.S(`SELECT id FROM t WHERE a = $1`, 1)
+	if _, err := datasets.Execute(ctx, &text); err != nil {
+		t.Fatal(err)
+	}
+	if body := sent(t, p); !strings.Contains(body, `"sql": "SELECT id FROM t WHERE a = $1", "args": [1]`) {
+		t.Fatalf("body %s", body)
+	}
+
 	// SQL text is sent as written: a "?" in it is left alone.
 	if _, err := datasets.Execute(ctx, datasets.S(`SELECT id FROM t WHERE tags ? $1`, "x")); err != nil {
 		t.Fatal(err)
@@ -300,6 +316,9 @@ func TestAStatementThatCannotBeBuiltSendsNothing(t *testing.T) {
 	refused("Stream", datasets.Stream(ctx, noSet, func([]datasets.Row) error { return nil }))
 	_, err = datasets.Execute(ctx, nil)
 	refused("no statement", err)
+	var none *sq.SelectBuilder
+	_, err = datasets.Execute(ctx, none)
+	refused("a nil pointer to a statement", err)
 
 	// Any other type with ToSql is sent as it renders itself.
 	if _, err := datasets.Execute(ctx, otherStatement{sql: "SELECT id FROM t WHERE a = $1", args: []any{1}}); err != nil {

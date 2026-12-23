@@ -18,6 +18,9 @@
 // option names the run outside the platform. With none of the three, progress is kept in memory
 // only, and a warning in the log says so.
 //
+// The file belongs to the run, not to the program: two programs of one run that name a step alike
+// read each other's result, and Clear deletes the progress of both. Give steps names of their own.
+//
 // A result is its JSON: what JSON does not carry (an unexported field) is lost, on the first run
 // too, so that the first run and a re-run see the same value. A result that JSON has no form for (a
 // func, NaN, a number too large for a float) is an error and is not saved. Python saves the last two

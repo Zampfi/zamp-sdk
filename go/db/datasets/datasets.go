@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	sq "github.com/Masterminds/squirrel"
@@ -68,6 +69,14 @@ func (st Stmt) ToSql() (string, []any, error) { return st.SQL, st.Args, nil }
 // placeholders here, on the outermost statement, so the numbers stay right with subqueries inside
 // (squirrel's default "?" is not Postgres). Anything else is taken as it is.
 func render(st Statement) (Stmt, error) {
+	// A pointer to a statement is the statement (&q for a squirrel q), and a nil one is none.
+	if rv := reflect.ValueOf(st); rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			st = nil
+		} else if pointee, ok := rv.Elem().Interface().(Statement); ok {
+			st = pointee
+		}
+	}
 	switch q := st.(type) {
 	case nil:
 		return Stmt{}, &AgentDbError{Message: "no statement was given", StatementIndex: -1}
