@@ -16,6 +16,8 @@ import (
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
 	"github.com/Zampfi/zamp-sdk/go/v2/db/datasets"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
+	"github.com/Zampfi/zamp-sdk/go/v2/logging"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 )
 
@@ -57,15 +59,7 @@ func loadSpec(t *testing.T) map[string]any {
 
 // pythonOnly is the keys that belong to Python modules Go does not have (PARITY.md). The Python
 // SDK's test checks their values. A module that is ported takes its keys out of here.
-var pythonOnly = []string{
-	"exit_codes.user_input", "exit_codes.user_input_failed", "markers.user_input", "actions.request_user_input",
-	"user_input.post_action_resume_script", "user_input.post_action_run_code_executor_workflow",
-	"user_input.workflow_params_key", "user_input.awaiting_user_input_key",
-	"actions.emit_log", "logging.emit_id_prefix", "logging.default_level", "logging.level_severity.debug",
-	"logging.level_severity.info", "logging.level_severity.error", "logging.non_loggable_actions",
-	"actions.mock_call", "actions.eval_observed_step", "actions.eval_read_trace",
-	"checkpoint.dir", "checkpoint.file_prefix",
-}
+var pythonOnly = []string{"actions.mock_call", "actions.eval_observed_step", "actions.eval_read_trace"}
 
 // TestWireSpec: every value of spec/wire.yaml equals the Go SDK's constant, and every key is either
 // checked here or listed in pythonOnly.
@@ -90,7 +84,9 @@ func TestWireSpec(t *testing.T) {
 		"statuses.timed_out": string(actionexecutor.ActionStatusTimedOut), "statuses.approval_required": string(actionexecutor.ActionStatusApprovalRequired),
 		"execution_modes.sync": string(actionexecutor.ExecutionModeSync), "execution_modes.async": string(actionexecutor.ExecutionModeAsync),
 		"execution_modes.durable": string(actionexecutor.ExecutionModeDurable), "execution_modes.inline": string(actionexecutor.ExecutionModeInline),
-		"exit_codes.tool_approval": core.ToolApprovalExitCode, "markers.tool_approval": core.ToolApprovalMarker,
+		"exit_codes.tool_approval": core.ToolApprovalExitCode, "exit_codes.user_input": wire.UserInputExitCode,
+		"exit_codes.user_input_failed": wire.UserInputFailedExitCode,
+		"markers.tool_approval":        core.ToolApprovalMarker, "markers.user_input": wire.UserInputMarker,
 		"request.timeout_seconds":                       core.DefaultRequestTimeout,
 		"polling.initial_interval_seconds":              core.PollInitialInterval,
 		"polling.backoff_coefficient":                   num(core.PollBackoffCoefficient),
@@ -106,10 +102,19 @@ func TestWireSpec(t *testing.T) {
 		"retry_policy_default.maximum_attempts":         core.DefaultRetryMaximumAttempts,
 		"retry_policy_default.maximum_interval_seconds": core.DefaultRetryMaximumInterval,
 		"retry_policy_default.backoff_coefficient":      num(core.DefaultRetryBackoffCoefficient),
-		"actions.agent_db_execute_sql":                  datasets.ActionExecuteSql,
-		"actions.agent_db_describe_dataset":             datasets.ActionDescribeDataset, "actions.agent_db_create_dataset": datasets.ActionCreateDataset,
-		"actions.agent_db_drop_dataset": datasets.ActionDropDataset,
-		"db.default_page_size":          datasets.DefaultPageSize, "db.id_column": datasets.IdColumn,
+		"actions.emit_log":                              wire.EmitLogAction, "actions.request_user_input": wire.RequestUserInputAction,
+		"actions.agent_db_execute_sql":      datasets.ActionExecuteSql,
+		"actions.agent_db_describe_dataset": datasets.ActionDescribeDataset, "actions.agent_db_create_dataset": datasets.ActionCreateDataset,
+		"actions.agent_db_drop_dataset":                     datasets.ActionDropDataset,
+		"user_input.post_action_resume_script":              wire.PostActionResumeScript,
+		"user_input.post_action_run_code_executor_workflow": wire.PostActionRunCodeExecutorWorkflow,
+		"user_input.workflow_params_key":                    wire.UserInputWorkflowParamsKey,
+		"user_input.awaiting_user_input_key":                wire.AwaitingUserInputKey,
+		"logging.emit_id_prefix":                            wire.EmitIDPrefix, "logging.default_level": string(logging.NewLoggingConfig().Level),
+		"logging.level_severity.debug": logging.LogLevelDebug.Severity(), "logging.level_severity.info": logging.LogLevelInfo.Severity(),
+		"logging.level_severity.error": logging.LogLevelError.Severity(), "logging.non_loggable_actions": wire.NonLoggableActions,
+		"checkpoint.dir": wire.CheckpointDir, "checkpoint.file_prefix": wire.CheckpointFilePrefix,
+		"db.default_page_size": datasets.DefaultPageSize, "db.id_column": datasets.IdColumn,
 		"db.api_host_default_execution_mode": string(actionexecutor.ExecutionModeInline),
 	}
 	for _, key := range pythonOnly {
@@ -149,7 +154,7 @@ func equal(want, got any) bool {
 		n, ok := want.(json.Number)
 		f, err := n.Float64()
 		return ok && err == nil && time.Duration(f*float64(time.Second)) == g
-	case int:
+	case int, []string:
 		return fmt.Sprint(want) == fmt.Sprint(g)
 	case string:
 		if n, ok := want.(json.Number); ok {

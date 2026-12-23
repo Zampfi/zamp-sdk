@@ -1,0 +1,557 @@
+{
+ "about": "Conformance cases shared by the Python and the Go SDK; format in ../README.md. Runners: python/conformance/conformance_test.py and go/conformance/conformance_test.go.",
+ "cases": [
+  {
+   "name": "a_re_run_skips_what_is_saved",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "create",
+      "value": {
+       "id": "inv-1",
+       "total": 2.5,
+       "tags": [
+        "é"
+       ]
+      }
+     },
+     {
+      "op": "value",
+      "step": "now",
+      "value": "2026-12-22T10:00:00"
+     },
+     {
+      "op": "once_error",
+      "step": "send",
+      "error": "smtp down"
+     },
+     {
+      "op": "reopen"
+     },
+     {
+      "op": "once",
+      "step": "create",
+      "value": {
+       "id": "SHOULD-NOT-RUN"
+      }
+     },
+     {
+      "op": "value",
+      "step": "now",
+      "value": "later"
+     },
+     {
+      "op": "once",
+      "step": "send",
+      "value": "sent"
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "result": [
+     {
+      "id": "inv-1",
+      "total": 2.5,
+      "tags": [
+       "é"
+      ]
+     },
+     "2026-12-22T10:00:00",
+     {
+      "error": "smtp down"
+     },
+     {
+      "id": "inv-1",
+      "total": 2.5,
+      "tags": [
+       "é"
+      ]
+     },
+     "2026-12-22T10:00:00",
+     "sent"
+    ],
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json",
+     "content": "{\"create\": {\"id\": \"inv-1\", \"total\": 2.5, \"tags\": [\"\\u00e9\"]}, \"now\": \"2026-12-22T10:00:00\", \"send\": \"sent\"}"
+    }
+   }
+  },
+  {
+   "name": "the_tool_call_names_the_run_without_a_rerun_chain",
+   "env": {
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": [
+       1,
+       2.0,
+       null,
+       true
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "result": [
+     [
+      1,
+      2.0,
+      null,
+      true
+     ]
+    ],
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_3b1951b18f447760.json",
+     "content": "{\"a\": [1, 2.0, null, true]}"
+    }
+   }
+  },
+  {
+   "name": "steps_stay_in_the_order_they_ran",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "z",
+      "value": 1
+     },
+     {
+      "op": "once",
+      "step": "a \"é\"",
+      "value": {
+       "b": 1,
+       "a": 2
+      }
+     },
+     {
+      "op": "reopen"
+     },
+     {
+      "op": "once",
+      "step": "m",
+      "value": []
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "result": [
+     1,
+     {
+      "b": 1,
+      "a": 2
+     },
+     []
+    ],
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json",
+     "content": "{\"z\": 1, \"a \\\"\\u00e9\\\"\": {\"b\": 1, \"a\": 2}, \"m\": []}"
+    }
+   }
+  },
+  {
+   "name": "a_step_without_a_result_is_not_run_again",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "notify",
+      "value": null
+     },
+     {
+      "op": "reopen"
+     },
+     {
+      "op": "once",
+      "step": "notify",
+      "value": "ran again"
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "result": [
+     null,
+     null
+    ],
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json",
+     "content": "{\"notify\": null}"
+    }
+   }
+  },
+  {
+   "name": "an_explicit_key_wins_and_clear_deletes_the_file",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": 1
+     },
+     {
+      "op": "clear"
+     },
+     {
+      "op": "once",
+      "step": "a",
+      "value": 2
+     },
+     {
+      "op": "clear"
+     },
+     {
+      "op": "clear"
+     }
+    ],
+    "key": "manual-key"
+   },
+   "expect": {
+    "requests": [],
+    "result": [
+     1,
+     2
+    ],
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_e813b35ecd205a7c.json",
+     "content": null
+    }
+   }
+  },
+  {
+   "name": "without_a_run_key_progress_stays_in_memory",
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": "x"
+     },
+     {
+      "op": "once",
+      "step": "a",
+      "value": "y"
+     },
+     {
+      "op": "value",
+      "step": "b",
+      "value": 1
+     },
+     {
+      "op": "reopen"
+     },
+     {
+      "op": "once",
+      "step": "a",
+      "value": "z"
+     },
+     {
+      "op": "clear"
+     },
+     {
+      "op": "once",
+      "step": "a",
+      "value": "w"
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "result": [
+     "x",
+     "x",
+     1,
+     "z",
+     "w"
+    ],
+    "file": {
+     "path": ".agent",
+     "content": null
+    }
+   }
+  },
+  {
+   "name": "a_file_that_is_cut_off_is_an_error_and_stays",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "home_files": {
+    ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json": "{\"a\": 1"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": 2
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "error": "<any>",
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json",
+     "content": "{\"a\": 1"
+    }
+   }
+  },
+  {
+   "name": "a_file_that_is_a_list_is_an_error_and_stays",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "home_files": {
+    ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json": "[1]"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": 2
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "error": "<any>",
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json",
+     "content": "[1]"
+    }
+   }
+  },
+  {
+   "name": "a_file_that_is_null_is_an_error_and_stays",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "home_files": {
+    ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json": "null"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": 2
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "error": "<any>",
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json",
+     "content": "null"
+    }
+   }
+  },
+  {
+   "name": "a_file_that_is_empty_is_an_error_and_stays",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "home_files": {
+    ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json": ""
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": 2
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "error": "<any>",
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json",
+     "content": ""
+    }
+   }
+  },
+  {
+   "name": "progress_that_another_run_saved_is_read_as_it_is",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "home_files": {
+    ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json": "{\"a\": [1.5, \"\\u00e9\"]}"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": 2
+     },
+     {
+      "op": "once",
+      "step": "b",
+      "value": {}
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "result": [
+     [
+      1.5,
+      "é"
+     ],
+     {}
+    ],
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json",
+     "content": "{\"a\": [1.5, \"\\u00e9\"], \"b\": {}}"
+    }
+   }
+  },
+  {
+   "name": "a_folder_that_cannot_be_written_fails_before_any_step",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "home_files": {
+    ".agent": "a file, not a folder"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": 1
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "error": "<re:Checkpoint cannot save progress: /.+/\\.agent/checkpoints is not writable \\(.+\\)\\. No step has run\\.>"
+   }
+  },
+  {
+   "name": "a_result_that_json_cannot_hold_is_not_saved",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once",
+      "step": "a",
+      "value": 1
+     },
+     {
+      "op": "once_not_json",
+      "step": "bad"
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "error": "<re:Checkpoint step 'bad' returned a result that is not JSON-serialisable: .+>",
+    "file": {
+     "path": ".agent/checkpoints/.zamp_checkpoint_f49a30d1f2a17bd1.json",
+     "content": "{\"a\": 1}"
+    }
+   }
+  },
+  {
+   "name": "checkpoints_of_one_run_keep_each_others_steps",
+   "env": {
+    "ZAMP_RERUN_CHAIN_ID": "chain-1",
+    "ZAMP_TOOL_CALL_ID": "tc-9"
+   },
+   "call": {
+    "kind": "checkpoint",
+    "ops": [
+     {
+      "op": "once_each_on_its_own",
+      "steps": {
+       "a": 1,
+       "b": 2,
+       "c": 3,
+       "d": 4
+      }
+     },
+     {
+      "op": "once",
+      "step": "a",
+      "value": "lost"
+     },
+     {
+      "op": "once",
+      "step": "b",
+      "value": "lost"
+     },
+     {
+      "op": "once",
+      "step": "c",
+      "value": "lost"
+     },
+     {
+      "op": "once",
+      "step": "d",
+      "value": "lost"
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "result": [
+     1,
+     2,
+     3,
+     4
+    ]
+   }
+  }
+ ]
+}

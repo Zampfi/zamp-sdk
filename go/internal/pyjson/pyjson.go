@@ -1,7 +1,7 @@
-// Package pyjson writes JSON the way Python's json.dumps does, so text the Go SDK sends or prints
-// (request bodies, stdout markers) is byte for byte what the Python SDK writes: ", " and ": "
-// separators, every non-ASCII character escaped as \uXXXX, floats in Python's repr, and object
-// keys in the order they arrive.
+// Package pyjson writes JSON the way Python's json.dumps does, so text the Go SDK sends, prints or
+// saves (request bodies, stdout markers, checkpoint files) is byte for byte what the Python SDK
+// writes: ", " and ": " separators, every non-ASCII character escaped as \uXXXX, floats in
+// Python's repr, and object keys in the order they arrive.
 //
 // It re-encodes JSON text, so a value keeps the key order it had when it was encoded: a struct
 // its field order, a json.RawMessage the order of its text, a Go map sorted keys (Python keeps a
@@ -11,7 +11,9 @@ package pyjson
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -38,18 +40,39 @@ func Marshal(v any) (json.RawMessage, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
+// Unmarshal is json.Unmarshal that reads a number in an untyped place as a json.Number, so that no
+// digit is lost.
+func Unmarshal(raw []byte, out any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(out); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("there is more after the JSON value")
+	}
+	return nil
+}
+
+// IsNull: raw, as Marshal wrote it or as the json package cut it out of a document, is null.
+func IsNull(raw json.RawMessage) bool { return string(raw) == "null" }
+
 // Reformat re-encodes JSON text with Python's json.dumps layout.
-func Reformat(raw []byte) (string, error) {
+func Reformat(raw []byte) (string, error) { return reformat(raw, "") }
+
+func reformat(raw []byte, newline string) (string, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var b strings.Builder
-	if err := write(&b, dec); err != nil {
+	if err := write(&b, dec, newline); err != nil {
 		return "", err
 	}
 	return b.String(), nil
 }
 
-func write(b *strings.Builder, dec *json.Decoder) error {
+// write copies the next value. newline is the line break at the value's depth, its indent included;
+// each level below adds two spaces, as json.dumps(v, indent=2) does. "" writes it all on one line.
+func write(b *strings.Builder, dec *json.Decoder, newline string) error {
 	tok, err := dec.Token()
 	if err != nil {
 		return err
@@ -60,13 +83,18 @@ func write(b *strings.Builder, dec *json.Decoder) error {
 		if t == '[' {
 			closer = ']'
 		}
+		inner, separator := "", ", "
+		if newline != "" {
+			inner, separator = newline+"  ", ","
+		}
 		b.WriteByte(byte(t))
-		first := true
+		empty := true
 		for dec.More() {
-			if !first {
-				b.WriteString(", ")
+			if !empty {
+				b.WriteString(separator)
 			}
-			first = false
+			empty = false
+			b.WriteString(inner)
 			if t == '{' {
 				key, err := dec.Token()
 				if err != nil {
@@ -75,12 +103,15 @@ func write(b *strings.Builder, dec *json.Decoder) error {
 				b.WriteString(Quote(key.(string)))
 				b.WriteString(": ")
 			}
-			if err := write(b, dec); err != nil {
+			if err := write(b, dec, inner); err != nil {
 				return err
 			}
 		}
 		if _, err := dec.Token(); err != nil {
 			return err
+		}
+		if !empty {
+			b.WriteString(newline)
 		}
 		b.WriteByte(closer)
 	case string:
@@ -155,7 +186,7 @@ func Number(lit string) string {
 	return FloatRepr(f)
 }
 
-// FloatRepr is Python's repr(float).
+// FloatRepr is Python's repr(float), but for infinity and NaN, which read as json.dumps writes them.
 func FloatRepr(f float64) string {
 	switch {
 	case math.IsInf(f, 1):

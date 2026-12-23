@@ -16,7 +16,6 @@
 package datasets
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -185,7 +184,7 @@ func Execute(ctx context.Context, st Statement, opts ...Option) ([]Row, error) {
 			Rows []Row `json:"rows"`
 		} `json:"results"`
 	}
-	if err := decode(raw, &resp); err != nil {
+	if err := pyjson.Unmarshal(raw, &resp); err != nil {
 		return nil, &AgentDbError{Message: "agent_db_execute_sql returned an unreadable result: " + err.Error(), StatementIndex: -1}
 	}
 	if len(resp.Results) == 0 || resp.Results[0].Rows == nil {
@@ -243,7 +242,7 @@ func (tx *Tx) Commit(ctx context.Context) error {
 	var resp struct {
 		Results []Result `json:"results"`
 	}
-	if err := decode(raw, &resp); err != nil {
+	if err := pyjson.Unmarshal(raw, &resp); err != nil {
 		return &AgentDbError{Message: "agent_db_execute_sql returned an unreadable result: " + err.Error(), StatementIndex: -1}
 	}
 	if len(resp.Results) != len(tx.statements) {
@@ -361,7 +360,7 @@ func describe(ctx context.Context, names []string, mode actionexecutor.Execution
 	var resp struct {
 		Datasets []Dataset `json:"datasets"`
 	}
-	if err := decode(raw, &resp); err != nil {
+	if err := pyjson.Unmarshal(raw, &resp); err != nil {
 		return nil, &AgentDbError{Message: "agent_db_describe_dataset returned an unreadable result: " + err.Error(), StatementIndex: -1}
 	}
 	out := map[string]Dataset{}
@@ -447,12 +446,4 @@ func call(ctx context.Context, action string, params any, mode actionexecutor.Ex
 		return nil, parseError(text, nil)
 	}
 	return raw, nil
-}
-
-// decode reads a result into out, keeping every digit of a number. A null result leaves out as
-// it is.
-func decode(raw json.RawMessage, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	return dec.Decode(out)
 }

@@ -19,17 +19,14 @@
 //     headers go only to the deployment ZAMP_BASE_URL names.
 //   - A call that needs a person's approval prints the approval marker line and exits the
 //     process with code 43; the platform runs the program again once approved.
-//
-// One thing Python does is not here (PARITY.md): with automatic action logs on, Python also shows
-// each call as a block in the live message. The Go SDK sends the call and nothing else, whatever
-// ZAMP_AUTO_ACTION_LOGS says, so there is no option for Python's log_action.
+//   - With automatic action logs on (ZAMP_AUTO_ACTION_LOGS, logging.ConfigureAutoActionLogs, or
+//     LogAction for one call), the call is shown as a block in the agent's live message.
 package actionexecutor
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"reflect"
 	"time"
@@ -101,6 +98,7 @@ type options struct {
 	retryPolicy   *RetryPolicy
 	baseURL       string
 	authToken     string
+	logAction     *bool
 }
 
 // WithExecutionMode sets the execution mode (default ExecutionModeDurable). It is the one option
@@ -109,7 +107,8 @@ func WithExecutionMode(mode ExecutionMode) Option {
 	return func(o *options) { o.executionMode = mode }
 }
 
-// Summary says in plain words what the call does; it is sent with the request.
+// Summary says in plain words what the call does; it is sent with the request, and is the title of
+// the call's log block.
 func Summary(summary string) Option { return func(o *options) { o.summary = &summary } }
 
 // ActionStartToCloseTimeout gives the action d instead of the platform default; d must be positive.
@@ -128,6 +127,11 @@ func BaseUrl(url string) Option { return func(o *options) { o.baseURL = url } }
 // AuthToken authenticates this call with token instead of ZAMP_AUTH_TOKEN.
 func AuthToken(token string) Option { return func(o *options) { o.authToken = token } }
 
+// LogAction shows this call as a log block (true) or does not (false), whatever the run's automatic
+// action logs say. Without it the run decides. A call to another deployment or with another token
+// than the run's own is never shown.
+func LogAction(log bool) Option { return func(o *options) { o.logAction = &log } }
+
 // Execute runs one action and decodes its result into out (a pointer; nil drops the result).
 // Numbers in untyped places decode as json.Number.
 func Execute(ctx context.Context, actionName string, params any, out any, opts ...Option) error {
@@ -135,20 +139,16 @@ func Execute(ctx context.Context, actionName string, params any, out any, opts .
 		// Refused before the call: found after it, the action would have run for nothing.
 		return &HttpClientError{Kind: KindValueError, Message: fmt.Sprintf("out must be a pointer to fill, or nil to drop the result, not %T", out)}
 	}
-	raw, err := ExecuteRaw(ctx, actionName, params, opts...)
-	if err != nil || out == nil {
-		return err
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	if err := dec.Decode(out); err != nil {
-		return fmt.Errorf("decoding the result of %s: %w", actionName, err)
-	}
-	return nil
+	_, err := execute(ctx, actionName, params, out, opts)
+	return err
 }
 
 // ExecuteRaw runs one action and returns its result as JSON ("null" when it has none).
 func ExecuteRaw(ctx context.Context, actionName string, params any, opts ...Option) (json.RawMessage, error) {
+	return execute(ctx, actionName, params, nil, opts)
+}
+
+func execute(ctx context.Context, actionName string, params, out any, opts []Option) (json.RawMessage, error) {
 	o := options{executionMode: ExecutionModeDurable}
 	for _, opt := range opts {
 		opt(&o)
@@ -169,7 +169,7 @@ func ExecuteRaw(ctx context.Context, actionName string, params any, opts ...Opti
 	if err != nil {
 		return nil, fmt.Errorf("encoding the params of %s: %w", actionName, err)
 	}
-	if string(paramsJSON) == "null" {
+	if pyjson.IsNull(paramsJSON) {
 		paramsJSON = json.RawMessage("{}")
 	}
 	if !bytes.HasPrefix(paramsJSON, []byte("{")) {
@@ -181,13 +181,8 @@ func ExecuteRaw(ctx context.Context, actionName string, params any, opts ...Opti
 	if err != nil {
 		return nil, err
 	}
-	result, err := core.Execute(ctx, core.Request{
+	return executeAndShow(ctx, core.Request{
 		Action: actionName, Params: paramsJSON, Config: cfg, ChannelContext: zampcontext.ResolveChannelContext(ctx),
 		Summary: o.summary, Mode: o.executionMode, Retry: o.retryPolicy, StartToClose: o.startToClose,
-	})
-	var approval *core.ApprovalRequiredError
-	if errors.As(err, &approval) {
-		core.HaltForApproval(approval) // returns only when a test replaced the exit
-	}
-	return result, err
+	}, out, o.logAction)
 }

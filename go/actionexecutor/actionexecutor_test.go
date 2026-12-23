@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/logging"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 	"github.com/Zampfi/zamp-sdk/go/v2/ztest"
 )
@@ -112,10 +115,24 @@ func TestAmbientHeadersOnlyToTheRunsDeployment(t *testing.T) {
 	}
 }
 
-func TestApprovalHaltsWithMarkerAndNoActionLog(t *testing.T) {
+// contents is what each log block sent so far shows: a tool_use's title, a tool_result's text.
+func contents(p *ztest.Pantheon) []string {
+	var out []string
+	for _, r := range p.Requests() {
+		if block, ok := r.Params["block"].(map[string]any); ok && block["type"] == "tool_use" {
+			out = append(out, fmt.Sprint("open ", block["display_title"]))
+		} else if ok {
+			out = append(out, fmt.Sprint("close ", block["content"]))
+		}
+	}
+	return out
+}
+
+func TestApprovalHaltsWithTheMarkerAndClosesTheBlock(t *testing.T) {
 	p := ztest.New(t)
 	channelEnv(p)
 	p.Env[zampcontext.EnvAutoActionLogs] = "true"
+	p.Handle("emit_log", func(ztest.Request) ztest.Reply { return ztest.OK(nil) })
 	p.Handle("pay", func(ztest.Request) ztest.Reply {
 		return ztest.Reply{HTTPStatus: 200, Body: map[string]any{"status": "APPROVAL_REQUIRED", "policy_result_id": "pr-1", "error": nil}}
 	})
@@ -126,32 +143,101 @@ func TestApprovalHaltsWithMarkerAndNoActionLog(t *testing.T) {
 	if !exit.Exited || exit.Code != 43 || exit.Stdout != `__ZAMP_SDK_TOOL_APPROVAL__ {"policy_result_id": "pr-1", "action_name": "pay"}`+"\n" {
 		t.Fatalf("exit %+v", exit)
 	}
-	if got := strings.Join(p.Calls(), ","); got != "pay" {
-		t.Fatalf("calls %s", got)
+	if got := strings.Join(contents(p), ", "); got != "open <nil>, close Waiting for approval" {
+		t.Fatalf("blocks: %s", got)
 	}
 }
 
-// Python shows each call as a log block when the run turns automatic action logs on; Go sends the
-// call alone (PARITY.md), with the summary and the channel in its body as Python sends them.
-func TestAutoActionLogsSettingSendsNoLogBlock(t *testing.T) {
+func TestLogActionAndTheRunsSetting(t *testing.T) {
+	const shown = "open Listing, close 7"
+	for name, c := range map[string]struct {
+		setting string
+		opts    []actionexecutor.Option
+		want    string
+	}{
+		"off by default":   {"", nil, ""},
+		"on for the run":   {"true", nil, shown},
+		"on for this call": {"", []actionexecutor.Option{actionexecutor.LogAction(true)}, shown},
+		"off for the call": {"true", []actionexecutor.Option{actionexecutor.LogAction(false)}, ""},
+		"another token":    {"true", []actionexecutor.Option{actionexecutor.AuthToken("other"), actionexecutor.LogAction(true)}, ""},
+	} {
+		p := ztest.New(t)
+		channelEnv(p)
+		p.Env[zampcontext.EnvAutoActionLogs] = c.setting
+		p.Handle("emit_log", func(ztest.Request) ztest.Reply { return ztest.OK(nil) })
+		p.Handle("list", func(ztest.Request) ztest.Reply { return ztest.OK(7) })
+		_, _ = actionexecutor.ExecuteRaw(p.Context(context.Background()), "list", nil, append(c.opts, actionexecutor.Summary("Listing"))...)
+		if got := strings.Join(contents(p), ", "); got != c.want {
+			t.Errorf("%s: blocks %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestAResultThatDoesNotFitClosesTheBlockAsFailed(t *testing.T) {
 	p := ztest.New(t)
 	channelEnv(p)
-	p.Env[zampcontext.EnvAutoActionLogs] = "true"
-	p.Handle("list", func(ztest.Request) ztest.Reply { return ztest.OK(nil) })
-	p.Handle("bad", func(ztest.Request) ztest.Reply { return ztest.Failed("nope") })
-	ctx := p.Context(context.Background())
-	if _, err := actionexecutor.ExecuteRaw(ctx, "list", nil, actionexecutor.Summary("Listing")); err != nil {
-		t.Fatal(err)
+	p.Handle("emit_log", func(ztest.Request) ztest.Reply { return ztest.OK(nil) })
+	p.Handle("list", func(ztest.Request) ztest.Reply { return ztest.OK("not an object") })
+	var out struct{ ID int }
+	err := actionexecutor.Execute(p.Context(context.Background()), "list", nil, &out, actionexecutor.LogAction(true))
+	if err == nil || !strings.HasPrefix(err.Error(), "decoding the result of list: ") {
+		t.Fatalf("got %v", err)
 	}
-	if _, err := actionexecutor.ExecuteRaw(ctx, "bad", nil); err == nil {
-		t.Fatal("bad passed")
+	if got := strings.Join(contents(p), ", "); got != "open <nil>, close FAILED: "+err.Error() {
+		t.Errorf("blocks: %s", got)
 	}
-	if got := strings.Join(p.Calls(), ","); got != "list,bad" {
-		t.Fatalf("calls %s", got)
+}
+
+// The action goes on at the platform, so its block stays open, as Python's does when the task that
+// waits for the action is cancelled.
+func TestACancelledCallLeavesItsBlockOpen(t *testing.T) {
+	p := ztest.New(t)
+	channelEnv(p)
+	ctx, cancel := context.WithCancel(p.Context(context.Background()))
+	defer cancel()
+	p.Handle("emit_log", func(ztest.Request) ztest.Reply { return ztest.OK(nil) })
+	p.Handle("slow", func(ztest.Request) ztest.Reply { cancel(); return ztest.OK(nil) })
+	if _, err := actionexecutor.ExecuteRaw(ctx, "slow", nil, actionexecutor.LogAction(true)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
 	}
-	sent, _ := p.Last("list")
-	if sent.Body["summary"] != "Listing" || sent.Body["channel_context"] == nil {
-		t.Errorf("body %v", sent.Body)
+	if got := strings.Join(contents(p), ", "); got != "open <nil>" {
+		t.Errorf("blocks: %s", got)
+	}
+}
+
+// Calls at the same time each get a pair of their own: the id that opens a block closes it.
+func TestParallelCallsEachGetTheirOwnBlock(t *testing.T) {
+	p := ztest.New(t)
+	channelEnv(p)
+	p.Handle("emit_log", func(ztest.Request) ztest.Reply { return ztest.OK(nil) })
+	p.Handle("echo", func(r ztest.Request) ztest.Reply { return ztest.OK(r.Params["i"]) })
+	ctx := logging.ConfigureAutoActionLogs(p.Context(context.Background()), true)
+	var calls sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		calls.Add(1)
+		go func(i int) {
+			defer calls.Done()
+			if err := actionexecutor.Execute(ctx, "echo", map[string]int{"i": i}, nil, actionexecutor.Summary(fmt.Sprint(i))); err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	calls.Wait()
+	titles, closed := map[any]any{}, 0
+	for _, r := range p.Requests() {
+		block, ok := r.Params["block"].(map[string]any)
+		switch {
+		case ok && block["type"] == "tool_use":
+			titles[block["id"]] = block["display_title"]
+		case ok:
+			closed++
+			if titles[block["id"]] != block["content"] {
+				t.Errorf("block %v opened as %v and closed with %v", block["id"], titles[block["id"]], block["content"])
+			}
+		}
+	}
+	if len(titles) != 4 || closed != 4 {
+		t.Errorf("%d opened, %d closed", len(titles), closed)
 	}
 }
 

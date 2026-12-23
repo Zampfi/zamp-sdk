@@ -2,6 +2,7 @@ package pyjson
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -40,12 +41,13 @@ func TestFloatRepr(t *testing.T) {
 func TestStrAndRepr(t *testing.T) {
 	cases := map[string]string{
 		// Python: str(json.loads(text)).
-		`"boom"`:  "boom",
-		`null`:    "None",
-		`true`:    "True",
-		`5`:       "5",
-		`2.0`:     "2.0",
-		`["a",1]`: "['a', 1]",
+		`"boom"`:         "boom",
+		`null`:           "None",
+		`true`:           "True",
+		`5`:              "5",
+		`2.0`:            "2.0",
+		`["a",1]`:        "['a', 1]",
+		`[1e999,-1e999]`: "[inf, -inf]",
 		`{"a":1,"b":[true,null,1.5,"x'y"],"c":{}}`: `{'a': 1, 'b': [True, None, 1.5, "x'y"], 'c': {}}`,
 	}
 	for in, want := range cases {
@@ -69,6 +71,11 @@ func TestTruthyAndObject(t *testing.T) {
 		if got := Truthy(json.RawMessage(raw)); got != want {
 			t.Errorf("Truthy(%s) = %v, want %v", raw, got, want)
 		}
+		var v any
+		_ = Unmarshal([]byte(raw), &v)
+		if got := TruthyValue(v); got != want {
+			t.Errorf("TruthyValue(%s) = %v, want %v", raw, got, want)
+		}
 	}
 	if m := Object(json.RawMessage(` {"a": 1, "b": [2]} `)); len(m) != 2 || string(m["b"]) != `[2]` {
 		t.Errorf("Object of an object: %v", m)
@@ -76,6 +83,45 @@ func TestTruthyAndObject(t *testing.T) {
 	for _, raw := range []string{`[1]`, `"x"`, `null`, `5`, ``, `{"a"`} {
 		if m := Object(json.RawMessage(raw)); m["a"] != nil {
 			t.Errorf("Object(%s) = %v, want no members", raw, m)
+		}
+	}
+}
+
+func TestDisplayMatchesPython(t *testing.T) {
+	for in, want := range map[string]string{
+		// Python: json.dumps(v, indent=2) of an object or a list, str(v) of anything else.
+		`{"b":1,"a":[{"x":null},[]],"c":{}}`: "{\n  \"b\": 1,\n  \"a\": [\n    {\n      \"x\": null\n    },\n    []\n  ],\n  \"c\": {}\n}",
+		`["é, {\"k\": 1}",1e-5]`:             "[\n  \"\\u00e9, {\\\"k\\\": 1}\",\n  1e-05\n]",
+		`[]`:                                 "[]",
+		`"plain"`:                            "plain",
+		`{"score":1e999,"l":[-1e999]}`:       "{\n  \"score\": Infinity,\n  \"l\": [\n    -Infinity\n  ]\n}",
+		`1e999`:                              "inf",
+		`2.0`:                                "2.0",
+		`true`:                               "True",
+		`null`:                               "None",
+	} {
+		if got := Display(json.RawMessage(in)); got != want {
+			t.Errorf("Display(%s) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestUnmarshalKeepsEveryDigitAndRefusesTextAfterTheValue(t *testing.T) {
+	var v any
+	if err := Unmarshal([]byte(` {"n": 12345678901234567890.10} `), &v); err != nil || v.(map[string]any)["n"] != json.Number("12345678901234567890.10") {
+		t.Errorf("got %v, %v", v, err)
+	}
+	for _, bad := range []string{``, `{"a":1`, `1 2`, `{} x`, `NaN`} {
+		if err := Unmarshal([]byte(bad), &v); err == nil {
+			t.Errorf("%q was read", bad)
+		}
+	}
+}
+
+func TestKeysKeepTheirOrder(t *testing.T) {
+	for in, want := range map[string]string{`{"z":1,"a":{"b":2},"z":3}`: "[z a]", `{}`: "[]", `[1]`: "[]", `{"a":1`: "[]", ``: "[]"} {
+		if got := fmt.Sprint(Keys(json.RawMessage(in))); got != want {
+			t.Errorf("Keys(%s) = %s, want %s", in, got, want)
 		}
 	}
 }

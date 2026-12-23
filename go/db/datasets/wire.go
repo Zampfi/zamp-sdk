@@ -1,7 +1,6 @@
 package datasets
 
 import (
-	"bytes"
 	"database/sql/driver"
 	"encoding"
 	"encoding/hex"
@@ -10,6 +9,8 @@ import (
 	"fmt"
 	"reflect"
 	"time"
+
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
 )
 
 // toWire renders the values JSON has no syntax for as the text Postgres's input functions parse
@@ -168,7 +169,5 @@ func DecodeRows(rows []Row, dst any) error {
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	return dec.Decode(dst)
+	return pyjson.Unmarshal(data, dst)
 }

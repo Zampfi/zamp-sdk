@@ -1,0 +1,1350 @@
+{
+ "about": "Conformance cases shared by the Python and the Go SDK; format in ../README.md. Runners: python/conformance/conformance_test.py and go/conformance/conformance_test.go.",
+ "cases": [
+  {
+   "name": "a_script_registers_prints_the_marker_and_exits_42",
+   "env": {
+    "ZAMP_RUN_ID": "run-1"
+   },
+   "call": {
+    "kind": "user_input_script",
+    "questions": [
+     {
+      "builder": "select_one",
+      "question": "Pick a country",
+      "options": [
+       {
+        "id": "us",
+        "label": "US"
+       },
+       {
+        "id": "eu",
+        "label": "EU",
+        "description": "Europe"
+       }
+      ],
+      "file_path": "/home/u/a.pdf"
+     },
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ],
+    "post_action": {
+     "builder": "resume_script",
+     "flags": [
+      "--ignored"
+     ],
+     "command": [
+      "./tool",
+      "--x"
+     ],
+     "cwd": "/work"
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "COMPLETED",
+      "result": {
+       "ok": true
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "request_user_input",
+       "params": {
+        "requests": [
+         {
+          "input_type": "select_one",
+          "question": "Pick a country",
+          "options": [
+           {
+            "id": "us",
+            "label": "US"
+           },
+           {
+            "id": "eu",
+            "label": "EU",
+            "description": "Europe"
+           }
+          ],
+          "file_path": "/home/u/a.pdf"
+         },
+         {
+          "input_type": "text",
+          "question": "Why?"
+         }
+        ],
+        "post_action": {
+         "type": "resume_script",
+         "command": [
+          "./tool",
+          "--x"
+         ],
+         "cwd": "/work",
+         "run_id": "run-1"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Request human input from a sandboxed script"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/u1"
+     }
+    ],
+    "exit_code": 42,
+    "stdout_markers": [
+     "__ZAMP_SDK_USER_INPUT__ \\{\"hitl\": true, \"run_id\": \"run-1\", \"request_id\": \"[0-9a-f]{32}\", \"num_questions\": 2\\}"
+    ]
+   }
+  },
+  {
+   "name": "without_a_run_id_both_carry_null",
+   "call": {
+    "kind": "user_input_script",
+    "questions": [
+     {
+      "builder": "multiple_choice",
+      "question": "Which?",
+      "options": []
+     }
+    ],
+    "post_action": {
+     "builder": "resume_script",
+     "command": [
+      "./tool"
+     ],
+     "cwd": "/w"
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "request_user_input",
+       "params": {
+        "requests": [
+         {
+          "input_type": "multiple_choice",
+          "question": "Which?",
+          "options": []
+         }
+        ],
+        "post_action": {
+         "type": "resume_script",
+         "command": [
+          "./tool"
+         ],
+         "cwd": "/w",
+         "run_id": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Request human input from a sandboxed script"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/u1"
+     }
+    ],
+    "exit_code": 42,
+    "stdout_markers": [
+     "__ZAMP_SDK_USER_INPUT__ \\{\"hitl\": true, \"run_id\": null, \"request_id\": \"[0-9a-f]{32}\", \"num_questions\": 1\\}"
+    ]
+   }
+  },
+  {
+   "name": "a_question_is_an_action_call_shown_as_a_block",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "user_input_script",
+    "questions": [],
+    "post_action": {
+     "builder": "resume_script",
+     "command": [
+      "./tool"
+     ],
+     "cwd": "/w"
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "request_user_input",
+         "display_name": null,
+         "display_title": "Request human input from a sandboxed script",
+         "input_json": "{\"requests\": [], \"post_action\": {\"type\": \"resume_script\", \"command\": [\"./tool\"], \"cwd\": \"/w\", \"run_id\": \"r1\"}}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "request_user_input",
+       "params": {
+        "requests": [],
+        "post_action": {
+         "type": "resume_script",
+         "command": [
+          "./tool"
+         ],
+         "cwd": "/w",
+         "run_id": "r1"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Request human input from a sandboxed script",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/u1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "request_user_input",
+         "content": "Success (no output)"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "exit_code": 42,
+    "stdout_markers": [
+     "__ZAMP_SDK_USER_INPUT__ \\{\"hitl\": true, \"run_id\": \"r1\", \"request_id\": \"[0-9a-f]{32}\", \"num_questions\": 0\\}"
+    ]
+   }
+  },
+  {
+   "name": "resume_script_is_the_programs_own_command_and_the_flags",
+   "call": {
+    "kind": "user_input_script",
+    "argv": [
+     "tool.py",
+     "--country",
+     "{\"responses\": []}"
+    ],
+    "questions": [],
+    "post_action": {
+     "builder": "resume_script",
+     "flags": [
+      "--tier"
+     ]
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "request_user_input",
+       "params": {
+        "requests": [],
+        "post_action": {
+         "type": "resume_script",
+         "cwd": "<re:/.+>",
+         "run_id": null,
+         "command": [
+          "<re:/.+>",
+          "tool.py",
+          "--country",
+          "{\"responses\": []}",
+          "--tier"
+         ]
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Request human input from a sandboxed script"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/u1"
+     }
+    ],
+    "exit_code": 42,
+    "stdout_markers": [
+     "__ZAMP_SDK_USER_INPUT__ \\{\"hitl\": true, \"run_id\": null, \"request_id\": \"[0-9a-f]{32}\", \"num_questions\": 0\\}"
+    ]
+   }
+  },
+  {
+   "name": "without_a_post_action_the_program_is_run_as_it_was",
+   "call": {
+    "kind": "user_input_script",
+    "argv": [
+     "tool.py",
+     "--country",
+     "{\"responses\": []}"
+    ],
+    "questions": []
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "request_user_input",
+       "params": {
+        "requests": [],
+        "post_action": {
+         "type": "resume_script",
+         "cwd": "<re:/.+>",
+         "run_id": null,
+         "command": [
+          "<re:/.+>",
+          "tool.py",
+          "--country",
+          "{\"responses\": []}"
+         ]
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Request human input from a sandboxed script"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/u1"
+     }
+    ],
+    "exit_code": 42,
+    "stdout_markers": [
+     "__ZAMP_SDK_USER_INPUT__ \\{\"hitl\": true, \"run_id\": null, \"request_id\": \"[0-9a-f]{32}\", \"num_questions\": 0\\}"
+    ]
+   }
+  },
+  {
+   "name": "a_workflow_post_action_in_a_script_exits_1",
+   "call": {
+    "kind": "user_input_script",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ],
+    "post_action": {
+     "builder": "run_workflow",
+     "workflow_name": "Next",
+     "code_directory_path": "inv/"
+    }
+   },
+   "expect": {
+    "requests": [],
+    "exit_code": 1,
+    "stderr": "request_user_input failed: request_user_input: post_action must be resume_script(...) here, got run_code_executor_workflow. The two runtimes carry on differently — a script is re-run, a workflow's next phase is started — so a post-action is not interchangeable between them.\n"
+   }
+  },
+  {
+   "name": "a_resume_without_a_command_exits_1",
+   "call": {
+    "kind": "user_input_script",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ],
+    "post_action": {
+     "builder": "resume_script",
+     "command": [],
+     "cwd": "/w"
+    }
+   },
+   "expect": {
+    "requests": [],
+    "exit_code": 1,
+    "stderr": "request_user_input failed: request_user_input: resume_script(...) does not say what to start — missing command. Nothing would happen when the user answers.\n"
+   }
+  },
+  {
+   "name": "a_failed_registration_exits_1",
+   "call": {
+    "kind": "user_input_script",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ],
+    "post_action": {
+     "builder": "resume_script",
+     "command": [
+      "./t"
+     ],
+     "cwd": "/w"
+    }
+   },
+   "responses": [
+    {
+     "status": 409,
+     "body": {
+      "message": "task closed"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     }
+    ],
+    "exit_code": 1,
+    "stderr": "request_user_input failed: HTTP 409 from {base}/actions: task closed\n"
+   }
+  },
+  {
+   "name": "a_question_that_needs_approval_halts_for_that",
+   "call": {
+    "kind": "user_input_script",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ],
+    "post_action": {
+     "builder": "resume_script",
+     "command": [
+      "./t"
+     ],
+     "cwd": "/w"
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "APPROVAL_REQUIRED",
+      "policy_result_id": "pr-1",
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     },
+     {
+      "method": "GET",
+      "path": "/actions/u1"
+     }
+    ],
+    "exit_code": 43,
+    "stderr": "",
+    "stdout_markers": [
+     "__ZAMP_SDK_TOOL_APPROVAL__ \\{\"policy_result_id\": \"pr-1\", \"action_name\": \"request_user_input\"\\}"
+    ]
+   }
+  },
+  {
+   "name": "a_file_path_must_be_absolute",
+   "call": {
+    "kind": "user_input_script",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?",
+      "file_path": "~/a.pdf"
+     }
+    ],
+    "post_action": {
+     "builder": "resume_script",
+     "command": [
+      "./t"
+     ],
+     "cwd": "/w"
+    }
+   },
+   "expect": {
+    "requests": [],
+    "error": "file_path must be an absolute path, got '~/a.pdf'"
+   }
+  },
+  {
+   "name": "a_phase_registers_and_returns",
+   "call": {
+    "kind": "user_input_phase",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ],
+    "post_action": {
+     "builder": "run_workflow",
+     "workflow_name": "ApplyDecision",
+     "code_directory_path": "invoice_process/",
+     "workflow_params": {
+      "checkpoint": "/s/state.json"
+     }
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "request_user_input",
+       "params": {
+        "requests": [
+         {
+          "input_type": "text",
+          "question": "Why?"
+         }
+        ],
+        "post_action": {
+         "type": "run_code_executor_workflow",
+         "code_directory_path": "invoice_process/",
+         "workflow_name": "ApplyDecision",
+         "workflow_params": {
+          "checkpoint": "/s/state.json"
+         }
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Ask the user and halt until the next phase is started"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/u1"
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "a_phase_without_params_sends_none",
+   "call": {
+    "kind": "user_input_phase",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ],
+    "post_action": {
+     "builder": "run_workflow",
+     "workflow_name": "ApplyDecision",
+     "code_directory_path": "invoice_process/"
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "u1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "request_user_input",
+       "params": {
+        "requests": [
+         {
+          "input_type": "text",
+          "question": "Why?"
+         }
+        ],
+        "post_action": {
+         "type": "run_code_executor_workflow",
+         "code_directory_path": "invoice_process/",
+         "workflow_name": "ApplyDecision",
+         "workflow_params": {}
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Ask the user and halt until the next phase is started"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/u1"
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "a_failed_registration_fails_the_phase",
+   "call": {
+    "kind": "user_input_phase",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ],
+    "post_action": {
+     "builder": "run_workflow",
+     "workflow_name": "ApplyDecision",
+     "code_directory_path": "invoice_process/"
+    }
+   },
+   "responses": [
+    {
+     "status": 409,
+     "body": {
+      "message": "task closed"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     }
+    ],
+    "error": "HTTP 409 from {base}/actions: task closed"
+   }
+  },
+  {
+   "name": "a_phase_refuses_a_resume_script",
+   "call": {
+    "kind": "user_input_phase",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ],
+    "post_action": {
+     "builder": "resume_script",
+     "command": [
+      "x"
+     ],
+     "cwd": "/w"
+    }
+   },
+   "expect": {
+    "requests": [],
+    "error": "request_user_input: post_action must be run_workflow(...) here, got resume_script. The two runtimes carry on differently — a script is re-run, a workflow's next phase is started — so a post-action is not interchangeable between them."
+   }
+  },
+  {
+   "name": "a_phase_needs_a_post_action",
+   "call": {
+    "kind": "user_input_phase",
+    "questions": [
+     {
+      "builder": "text_input",
+      "question": "Why?"
+     }
+    ]
+   },
+   "expect": {
+    "requests": [],
+    "error": "request_user_input: post_action must be run_workflow(...) here, got nothing. The two runtimes carry on differently — a script is re-run, a workflow's next phase is started — so a post-action is not interchangeable between them."
+   }
+  },
+  {
+   "name": "a_phase_has_to_say_what_to_start",
+   "call": {
+    "kind": "user_input_phase",
+    "questions": [],
+    "post_action": {
+     "builder": "run_workflow",
+     "workflow_name": "",
+     "code_directory_path": ""
+    }
+   },
+   "expect": {
+    "requests": [],
+    "error": "request_user_input: run_workflow(...) does not say what to start — missing code_directory_path, workflow_name. Nothing would happen when the user answers."
+   }
+  },
+  {
+   "name": "an_answer_is_a_responses_object",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "{\"responses\": [{\"response\": {\"selected_option\": \"us\", \"n\": 1.0}}]}"
+   },
+   "expect": {
+    "result": {
+     "responses": [
+      {
+       "response": {
+        "selected_option": "us",
+        "n": 1.0
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "an_answer_may_be_a_bare_list",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "[{\"text\": \"hi\"}, {}]"
+   },
+   "expect": {
+    "result": {
+     "responses": [
+      {
+       "text": "hi"
+      },
+      {}
+     ]
+    }
+   }
+  },
+  {
+   "name": "an_answer_may_be_a_single_object",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "{\"text\": \"hi\"}"
+   },
+   "expect": {
+    "result": {
+     "responses": [
+      {
+       "text": "hi"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "text_after_the_json_is_no_answer",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "{\"text\": \"hi\"} x"
+   },
+   "expect": {
+    "result": null
+   }
+  },
+  {
+   "name": "an_answer_without_responses_is_empty",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "{\"responses\": null}"
+   },
+   "expect": {
+    "result": {
+     "responses": []
+    }
+   }
+  },
+  {
+   "name": "an_empty_value_is_no_answer",
+   "call": {
+    "kind": "parse_user_input",
+    "value": ""
+   },
+   "expect": {
+    "result": null
+   }
+  },
+  {
+   "name": "a_value_that_is_not_json_is_no_answer",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "{not json"
+   },
+   "expect": {
+    "result": null
+   }
+  },
+  {
+   "name": "a_number_is_not_an_answer",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "5"
+   },
+   "expect": {
+    "error": "<any>"
+   }
+  },
+  {
+   "name": "null_is_not_an_answer",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "null"
+   },
+   "expect": {
+    "error": "<any>"
+   }
+  },
+  {
+   "name": "responses_that_are_not_a_list_are_not_an_answer",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "{\"responses\": {\"a\": 1}}"
+   },
+   "expect": {
+    "error": "<any>"
+   }
+  },
+  {
+   "name": "a_null_response_is_not_an_answer",
+   "call": {
+    "kind": "parse_user_input",
+    "value": "{\"responses\": [null]}"
+   },
+   "expect": {
+    "error": "<any>"
+   }
+  },
+  {
+   "name": "reading_an_answer_by_its_index",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 1,
+    "value": "[{\"response\": {\"selected_option\": \"us\"}}, {\"response\": {\"custom_input\": \"\", \"text\": \"because\", \"selected_options\": [\"a\", \"b\"]}, \"file_references\": [{\"path\": \"u1/uploads/a.pdf\", \"name\": \"a.pdf\"}, {\"path\": \"/abs/b.pdf\"}, {\"name\": \"no path\"}]}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": null,
+     "selected_options": [
+      "a",
+      "b"
+     ],
+     "text": "because",
+     "files": [
+      {
+       "path": "u1/uploads/a.pdf",
+       "name": "a.pdf"
+      },
+      {
+       "path": "/abs/b.pdf"
+      },
+      {
+       "name": "no path"
+      }
+     ],
+     "file_paths": [
+      "/home/u1/uploads/a.pdf",
+      "/abs/b.pdf"
+     ]
+    }
+   }
+  },
+  {
+   "name": "the_persons_own_words_come_before_the_text",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 0,
+    "value": "[{\"response\": {\"selected_option\": \"us\", \"custom_input\": \"both\", \"text\": \"t\"}}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": "us",
+     "selected_options": [],
+     "text": "both",
+     "files": [],
+     "file_paths": []
+    }
+   }
+  },
+  {
+   "name": "own_words_that_are_false_are_none",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 0,
+    "value": "[{\"response\": {\"custom_input\": false, \"text\": \"t\"}}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": null,
+     "selected_options": [],
+     "text": "t",
+     "files": [],
+     "file_paths": []
+    }
+   }
+  },
+  {
+   "name": "own_words_that_are_zero_are_none",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 0,
+    "value": "[{\"response\": {\"custom_input\": 0, \"text\": \"t\"}}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": null,
+     "selected_options": [],
+     "text": "t",
+     "files": [],
+     "file_paths": []
+    }
+   }
+  },
+  {
+   "name": "own_words_that_are_a_zero_float_are_none",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 0,
+    "value": "[{\"response\": {\"custom_input\": 0.0, \"text\": \"t\"}}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": null,
+     "selected_options": [],
+     "text": "t",
+     "files": [],
+     "file_paths": []
+    }
+   }
+  },
+  {
+   "name": "own_words_that_are_null_are_none",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 0,
+    "value": "[{\"response\": {\"custom_input\": null, \"text\": \"t\"}}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": null,
+     "selected_options": [],
+     "text": "t",
+     "files": [],
+     "file_paths": []
+    }
+   }
+  },
+  {
+   "name": "own_words_that_are_an_empty_list_are_none",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 0,
+    "value": "[{\"response\": {\"custom_input\": [], \"text\": \"t\"}}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": null,
+     "selected_options": [],
+     "text": "t",
+     "files": [],
+     "file_paths": []
+    }
+   }
+  },
+  {
+   "name": "an_answer_without_the_expected_keys_reads_empty",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 0,
+    "value": "[{\"response\": {\"other\": 1}}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": null,
+     "selected_options": [],
+     "text": null,
+     "files": [],
+     "file_paths": []
+    }
+   }
+  },
+  {
+   "name": "a_response_may_be_the_item_itself",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 0,
+    "value": "[{\"response\": {}, \"selected_option\": \"flat\", \"text\": \"t\"}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": "flat",
+     "selected_options": [],
+     "text": "t",
+     "files": [],
+     "file_paths": []
+    }
+   }
+  },
+  {
+   "name": "a_question_that_was_not_asked_reads_empty",
+   "call": {
+    "kind": "user_input_reading",
+    "index": 5,
+    "value": "[{\"response\": {\"selected_option\": \"us\"}}]"
+   },
+   "expect": {
+    "result": {
+     "selected_option": null,
+     "selected_options": [],
+     "text": null,
+     "files": [],
+     "file_paths": []
+    }
+   }
+  },
+  {
+   "name": "a_phase_reads_its_answer_from_its_params",
+   "call": {
+    "kind": "user_input_from",
+    "workflow_params": {
+     "_user_input": {
+      "responses": [
+       {
+        "response": {
+         "selected_option": "yes"
+        }
+       }
+      ]
+     },
+     "checkpoint": "x"
+    }
+   },
+   "expect": {
+    "result": {
+     "responses": [
+      {
+       "response": {
+        "selected_option": "yes"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a_phase_started_with_an_empty_answer",
+   "call": {
+    "kind": "user_input_from",
+    "workflow_params": {
+     "_user_input": {}
+    }
+   },
+   "expect": {
+    "result": {
+     "responses": []
+    }
+   }
+  },
+  {
+   "name": "a_phase_that_no_answer_started",
+   "call": {
+    "kind": "user_input_from",
+    "workflow_params": {
+     "checkpoint": "x"
+    }
+   },
+   "expect": {
+    "result": null
+   }
+  },
+  {
+   "name": "a_phase_with_something_else_under_the_key",
+   "call": {
+    "kind": "user_input_from",
+    "workflow_params": {
+     "_user_input": "nope"
+    }
+   },
+   "expect": {
+    "result": null
+   }
+  }
+ ]
+}

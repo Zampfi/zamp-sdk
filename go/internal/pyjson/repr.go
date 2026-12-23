@@ -21,6 +21,17 @@ func Str(raw json.RawMessage) string {
 	return repr(v)
 }
 
+// Display is a JSON value as text for a person to read: an object or a list is Python's
+// json.dumps(v, indent=2), anything else its str().
+func Display(raw json.RawMessage) string {
+	switch v, _ := decode(raw); v.(type) {
+	case []any, *ordered:
+		text, _ := reformat(raw, "\n") // decode has just read it
+		return text
+	}
+	return Str(raw)
+}
+
 // ordered is a JSON object with its key order.
 type ordered struct {
 	keys   []string
@@ -85,7 +96,7 @@ func repr(v any) string {
 		}
 		return "False"
 	case json.Number:
-		return Number(string(x))
+		return strings.Replace(Number(string(x)), "Infinity", "inf", 1) // JSON's word is not str()'s
 	case string:
 		return ReprString(x)
 	case []any:
@@ -148,9 +159,23 @@ func Object(raw json.RawMessage) map[string]json.RawMessage {
 	return m
 }
 
+// Keys is the keys of a JSON object in the order they are written, and nil for anything else.
+func Keys(raw json.RawMessage) []string {
+	v, valid := decode(raw)
+	if object, ok := v.(*ordered); valid && ok {
+		return object.keys
+	}
+	return nil
+}
+
 // Truthy is Python's bool() of a JSON value.
 func Truthy(raw json.RawMessage) bool {
 	v, _ := decode(raw)
+	return TruthyValue(v)
+}
+
+// TruthyValue is Truthy of a value that Unmarshal has read.
+func TruthyValue(v any) bool {
 	switch x := v.(type) {
 	case bool:
 		return x
@@ -160,6 +185,8 @@ func Truthy(raw json.RawMessage) bool {
 		f, _ := x.Float64()
 		return f != 0
 	case []any:
+		return len(x) > 0
+	case map[string]any:
 		return len(x) > 0
 	case *ordered:
 		return len(x.keys) > 0

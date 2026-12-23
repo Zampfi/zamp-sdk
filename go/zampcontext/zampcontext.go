@@ -18,9 +18,7 @@ import (
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
 )
 
-// Environment variable names (the Python SDK's zamp_sdk.context.env). EnvLogLevel, EnvLogEnabled
-// and EnvAutoActionLogs are names only: the Python SDK's logging module reads them, and nothing in
-// Go does.
+// Environment variable names (the Python SDK's zamp_sdk.context.env).
 const (
 	EnvChannelType       = "ZAMP_CHANNEL_TYPE"
 	EnvChannelId         = "ZAMP_CHANNEL_ID"

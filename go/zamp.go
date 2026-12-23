@@ -3,11 +3,14 @@
 //
 //   - actionexecutor: run platform actions (the Python ActionExecutor)
 //   - db/datasets: the agent-managed database
+//   - logging: lines and tool blocks in the agent's live message
+//   - userinput: ask a person and carry on with the answer
+//   - checkpoint: skip the steps that ran already when a program is run again
 //   - zampcontext: the run environment (channel, branch, eval trial, mock case)
 //   - ztest: a stub platform for tests (Go only)
 //
-// The Python SDK's other modules (logging, user_input, checkpoint, mocks, evals) are Python only
-// until Go code needs one; PARITY.md lists them.
+// The Python SDK's other modules (mocks, evals) are Python only until Go code needs one; PARITY.md
+// lists them.
 //
 // Both SDKs share one version number: Go module tags are go/vX.Y.Z, Python releases X.Y.Z.
 package zamp

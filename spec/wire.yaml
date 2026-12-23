@@ -2,8 +2,8 @@
 # exit codes, stdout markers, retry and polling constants, and the action names and keys the SDKs
 # send. Each SDK has a test that loads this file and asserts its own constants equal it
 # (python/tests/spec_test.py, go/spec_test.go). Change a value here and in both SDKs, with a
-# conformance case, in one pull request. The keys of modules only Python has (user_input, logging,
-# checkpoint, mocks, evals) are checked by Python alone; go/spec_test.go lists them.
+# conformance case, in one pull request. The keys of modules only Python has (mocks, evals) are
+# checked by Python alone; go/spec_test.go lists them.
 #
 # Format: nested maps, two-space indent; every value is written as JSON (strings quoted), so both
 # tests read it without a YAML library of their own.

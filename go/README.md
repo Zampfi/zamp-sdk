@@ -1,11 +1,12 @@
 # zamp-sdk for Go
 
-The Go SDK for the Zamp platform: run platform actions and query datasets. It needs the standard library and, for
-dataset statements, [squirrel](https://github.com/Masterminds/squirrel). It behaves like the Python SDK on the wire (the shared conformance suite in [`../conformance`](../conformance) runs against both).
+The Go SDK for the Zamp platform: run platform actions, query datasets, show progress in the agent's live message, ask
+a person, and pick up a program where it stopped. It needs the standard library and, for dataset statements,
+[squirrel](https://github.com/Masterminds/squirrel). It behaves like the Python SDK on the wire (the shared conformance
+suite in [`../conformance`](../conformance) runs against both).
 
-It has the parts Go code needs today. The Python SDK's log blocks, questions to a person, checkpoints, mocks and
-evals are not here yet; [`../PARITY.md`](../PARITY.md) maps every Python name to its Go counterpart or says that it
-is Python only. When you need one of them, port it as [`../AGENTS.md`](../AGENTS.md) says.
+The Python SDK's mocks and evals are not here yet; [`../PARITY.md`](../PARITY.md) maps every Python name to its Go
+counterpart or says that it is Python only. When you need one of them, port it as [`../AGENTS.md`](../AGENTS.md) says.
 
 ```bash
 go get github.com/Zampfi/zamp-sdk/go/v2@latest
@@ -24,6 +25,8 @@ A name is the Python SDK's, in Go's spelling:
 | `ActionExecutor.execute(...)` | `actionexecutor.Execute(...)` |
 | `ExecutionMode.INLINE` | `actionexecutor.ExecutionModeInline` |
 | `execute(..., max_result_rows=5)` | `datasets.Execute(..., datasets.MaxResultRows(5))` |
+| `from zamp_sdk import user_input` | `import "github.com/Zampfi/zamp-sdk/go/v2/userinput"` |
+| `Checkpoint(key="k")` | `checkpoint.NewCheckpoint(ctx, checkpoint.Key("k"))` |
 
 `zamp_sdk.context` is `zampcontext`, so that it does not clash with Go's own `context`.
 
@@ -46,6 +49,9 @@ err := actionexecutor.Execute(ctx, "google_calendar_list_events", map[string]any
 Durable by default (POST, then poll); `actionexecutor.WithExecutionMode(actionexecutor.ExecutionModeInline)`
 answers in one round trip for actions the platform runs inline. A call that needs approval ends the program the way
 the Python SDK does (marker line, exit 43).
+
+When the run has automatic action logs on, each call shows as a block in the live message, with the summary as its
+title. `actionexecutor.LogAction(true)` or `(false)` decides for one call.
 
 ## Query a dataset
 
@@ -76,24 +82,124 @@ A plain placeholder needs no type for a comparison with a column. Write one wher
 compared with (`sq.Expr("now() - ?::interval", age)`), and use `::timestamptz`, not `::timestamp`, for a time with
 a zone.
 
+## Show progress
+
+```go
+logging.EmitText(ctx, "Fetched 30 of 120 events")
+logging.EmitDebug(ctx, "cursor=abc123") // hidden unless the run's level is debug
+
+id := logging.EmitToolUse(ctx, "RECONCILE", logging.DisplayTitle("Matching 12 invoices"), logging.Input(filter))
+matched := reconcile(filter)
+logging.EmitToolResult(ctx, id, matched, logging.Name("RECONCILE"))
+```
+
+A line or a block that does not arrive never fails the program: the call returns an `EmitLogResult`. The rules of the
+run are on the context, so use the one these return:
+
+```go
+ctx, err := logging.ConfigureLogging(ctx, logging.Level(logging.LogLevelDebug)) // your own lines
+ctx = logging.ConfigureAutoActionLogs(ctx, false)                               // the blocks of action calls
+```
+
+## Ask a person
+
+A program cannot wait for a person. Asking ends it (marker line, exit 42), and the platform runs it again from the top
+with the answer at the end of its command line:
+
+```go
+country := flag.String("country", "", "filled in by the platform")
+flag.Parse()
+if flag.NArg() > 0 { // package flag stops here, and would not see the --country of the re-run
+	return fmt.Errorf("unexpected argument %q: give every input as a flag", flag.Arg(0))
+}
+
+answer, err := userinput.ParseUserInput(*country)
+if err != nil {
+	return err
+}
+if answer == nil { // the first run
+	question, err := userinput.SelectOne("Pick a country", []userinput.InputOption{{Id: "us", Label: "US"}, {Id: "eu", Label: "EU"}})
+	if err != nil {
+		return err
+	}
+	userinput.RequestUserInput(ctx, []userinput.Request{question}, // does not return
+		userinput.WithPostAction(userinput.ResumeScript([]string{"--country"})))
+}
+fmt.Println("chosen:", answer.SelectedOptionFor(0))
+```
+
+Take every input of such a program as a flag, or parse what follows the other arguments as well. The re-run's command is
+the first run's with `--country ANSWER` after it, and package `flag` stops at the first argument that is not a flag: a
+program started as `prog input.csv` would never see its answer, and would ask again on every run.
+
+The re-run starts the same executable, so build the program: `go run` deletes its own when it ends.
+
+## Skip the steps that already ran
+
+A program that asks a person, or makes a call that needs approval, is run again from the top. A checkpoint keeps the
+result of each step in a file, so the re-run goes past the ones that are done:
+
+```go
+cp, err := checkpoint.NewCheckpoint(ctx)
+if err != nil {
+	return err
+}
+invoice, err := checkpoint.Once(ctx, cp, "create invoice", func(ctx context.Context) (Invoice, error) {
+	var out Invoice
+	err := actionexecutor.Execute(ctx, "create_invoice", params, &out)
+	return out, err
+})
+today, err := checkpoint.Value(cp, "today", func() string { return time.Now().Format(time.DateOnly) })
+```
+
+`checkpoint.Value` freezes a value such as a date, so that a call that waits for approval is the same call on the
+re-run. `cp.Clear()` deletes the file.
+
 ## Where Go differs from Python
 
 The wire is the same. These are the differences a caller can meet:
 
-- An action call is not shown as a block in the live message (Python shows one when automatic action logs are on).
 - `nil` params mean no params. Anything else must be a struct or a map, as Python takes a dict.
 - A `float64` with no fraction is written as `5`, where Python writes `5.0`.
 - An answer larger than 64 MiB is refused. Python reads any size.
-- `ZAMP_BASE_URL` or `ZAMP_AUTH_TOKEN` set to nothing counts as missing. Python sends the empty value.
+- A `ZAMP_*` variable set to nothing counts as missing. Python sends an empty base URL, token or parent block id.
 - `datasets.Stream` works on the statement's SQL text, so it cannot check that its key column is unique and NOT
   NULL, or that the statement has no ORDER BY, LIMIT or OFFSET of its own. Python checks these from the table's description. With
   a key that holds NULLs or repeats, rows are left out without an error.
 - When the caller's `context.Context` is cancelled or runs out of time, the call returns the context's error
   (`errors.Is(err, context.Canceled)`), with the action's id when it was waiting for one. The action goes on at
-  the platform.
+  the platform, and its log block stays open.
 - A connection is kept for the next call for one second; Python opens one for every request.
+- A program that halts (for an approval or an answer) ends there and then: its deferred calls do not run. Python's
+  `finally` blocks do.
+- The logging rules are on the `context.Context`, and `ConfigureLogging`, `ConfigureAutoActionLogs` and
+  `BindLoggingConfig` return the one to use. Python changes them in place.
+- A shown `EmitText`, `EmitInfo`, `EmitDebug` or `EmitError` line, and the SDK's warnings about blocks, answers and
+  checkpoints, also go to `log/slog`'s default logger: stderr, until the program sets another, and without debug lines.
+  Python prints them to stdout.
+- `EmitToolUse` with an input that JSON cannot hold sends nothing and logs why. Python raises.
+- `EmitToolResult` shows bytes as their text, or in base64 when they are not text (Python: `b'...'`), and a value that
+  JSON has no form for, such as a map with a NaN in it, as package `fmt` prints it (Python: JSON with `NaN`).
+- `EmitLog` reads a level in any casing. Python's `emit_log` takes a `LogLevel` only.
+- `RequestUserInputForPhase` is Python's `request_user_input` in a workflow, which Python recognises by its host. It is
+  for Go code that runs a workflow's phases; the platform has no host for Go phases yet.
+- A post-action comes from `ResumeScript` or `RunWorkflow`, and an option is an `InputOption`. Python also takes a
+  dict or a tuple. An `InputOption` with an empty `Description` is sent without one.
+- An answer is read as text. One that is not there is `""` or an empty list, where Python gives `None`; a number or a
+  boolean is its text (`5`, `true`); an object or a list is `""`, where Python gives it as it came (`Responses` has it).
+  A `"response"` that is not an object is passed over, where Python raises.
+- The index of a question counts from 0. A negative one reads as no answer; in Python, -1 is the last one.
+- `checkpoint.Once` and `checkpoint.Value` are functions, because a Go method cannot have a type parameter. A result
+  comes back as its JSON, so an unexported field is lost, on the first run too.
+- A result with a NaN, or with a number too large for a float, cannot be saved: the step has run and `checkpoint.Once`
+  returns an error. Python saves it as `NaN` or `Infinity`, which Go cannot read.
+- `HOME` set to nothing counts as not set, and the password database gives the home folder. Python reads it as `/`.
+- Errors from the operating system and from reading JSON have Go's words (the text in brackets in "is not writable
+  (...)", and why an answer or a result cannot be read).
 
 ## Test code that uses the SDK
 
 `ztest.New(t)` starts a stub platform: register a handler per action, run your code with `p.Context(ctx)`, and
-read back every request. `ztest.CaptureExit` observes a program that halts for an approval.
+read back every request, log blocks (`emit_log`) and questions (`request_user_input`) included. `ztest.CaptureExit`
+observes a program that halts for an approval or an answer: its exit code and what the SDK printed. Give a test of a
+checkpoint a home of its own with `t.Setenv("HOME", t.TempDir())`.

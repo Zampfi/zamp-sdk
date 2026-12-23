@@ -1,5 +1,5 @@
 // Package core runs one platform action over the Zamp API: the Python SDK's
-// ActionExecutor._execute_action, behind package actionexecutor.
+// ActionExecutor._execute_action, behind packages actionexecutor and logging.
 package core
 
 import (
@@ -251,7 +251,7 @@ func Execute(ctx context.Context, req Request) (json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encoding the params of %s: %w", req.Action, err)
 	}
-	if string(params) == "null" {
+	if pyjson.IsNull(params) {
 		params = json.RawMessage("{}")
 	}
 	retry := DefaultRetryPolicy()
@@ -477,7 +477,7 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 	if err := json.Unmarshal(data, &top); err != nil {
 		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), StatusCode: status, ResponseBody: string(data), Err: err}
 	}
-	if raw, ok := top["error"]; ok && string(raw) != "null" {
+	if raw, ok := top["error"]; ok && !pyjson.IsNull(raw) {
 		return nil, &HttpClientError{Kind: KindHttpClientError, Message: errorText(raw), StatusCode: status, ResponseBody: string(data)}
 	}
 	if raw, ok := top["data"]; ok {
@@ -606,8 +606,10 @@ func stopped(err error, doing string) error {
 }
 
 // HaltForApproval stops the process: the marker line on stdout, then exit 43. The platform runs
-// the code again from the top once a person approves the call.
-func HaltForApproval(e *ApprovalRequiredError) {
+// the code again from the top once a person approves the call. beforeExit runs between the two,
+// where the Python SDK closes the call's log block.
+func HaltForApproval(e *ApprovalRequiredError, beforeExit func()) {
 	proc.Println(e.MarkerLine())
+	beforeExit()
 	proc.Exit(ToolApprovalExitCode)
 }

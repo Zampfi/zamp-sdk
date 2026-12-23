@@ -1,0 +1,4439 @@
+{
+ "about": "Conformance cases shared by the Python and the Go SDK; format in ../README.md. Runners: python/conformance/conformance_test.py and go/conformance/conformance_test.go.",
+ "cases": [
+  {
+   "name": "emit_text_sends_one_durable_emit_log",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1"
+   },
+   "call": {
+    "kind": "emit",
+    "fn": "text",
+    "content": "Fetched 30/120"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": {
+       "block_id": "b"
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "text",
+         "content": "Fetched 30/120"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "an_empty_line_is_sent_as_empty_text",
+   "call": {
+    "kind": "emit",
+    "fn": "info",
+    "content": ""
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "text",
+         "content": ""
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_debug_is_silent_at_the_default_level",
+   "call": {
+    "kind": "emit",
+    "fn": "debug",
+    "content": "x"
+   },
+   "expect": {
+    "requests": [],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_debug_shows_with_ZAMP_LOG_LEVEL_debug",
+   "env": {
+    "ZAMP_LOG_LEVEL": " DEBUG "
+   },
+   "call": {
+    "kind": "emit",
+    "fn": "debug",
+    "content": "x"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "text",
+         "content": "x"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "ZAMP_LOG_ENABLED_0_silences_even_errors",
+   "env": {
+    "ZAMP_LOG_ENABLED": "0"
+   },
+   "call": {
+    "kind": "emit",
+    "fn": "error",
+    "content": "x"
+   },
+   "expect": {
+    "requests": [],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "a_variable_that_cannot_be_read_costs_that_field_alone",
+   "env": {
+    "ZAMP_LOG_ENABLED": "nonsense",
+    "ZAMP_LOG_LEVEL": "debug"
+   },
+   "call": {
+    "kind": "emit",
+    "fn": "debug",
+    "content": "x"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "text",
+         "content": "x"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "configure_logging_level_error_hides_info",
+   "call": {
+    "kind": "emit",
+    "fn": "info",
+    "content": "x",
+    "configure": {
+     "level": "ERROR"
+    }
+   },
+   "expect": {
+    "requests": [],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "configure_logging_keeps_what_it_was_not_given",
+   "env": {
+    "ZAMP_LOG_LEVEL": "debug",
+    "ZAMP_LOG_ENABLED": "false"
+   },
+   "call": {
+    "kind": "emit",
+    "fn": "debug",
+    "content": "x",
+    "configure": {
+     "enabled": true
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "text",
+         "content": "x"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "configure_logging_refuses_an_unknown_level",
+   "call": {
+    "kind": "emit",
+    "fn": "info",
+    "content": "x",
+    "configure": {
+     "level": "loud"
+    }
+   },
+   "expect": {
+    "requests": [],
+    "error": "'loud' is not a known log level (expected one of: debug, info, error)"
+   }
+  },
+  {
+   "name": "a_failed_emit_is_a_value_not_an_error",
+   "call": {
+    "kind": "emit",
+    "fn": "info",
+    "content": "x"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "FAILED",
+      "result": null,
+      "error": "no live message"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "text",
+         "content": "x"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     }
+    ],
+    "result": {
+     "ok": false,
+     "error": "no live message"
+    }
+   }
+  },
+  {
+   "name": "an_emit_without_a_token_is_a_value_too",
+   "unset_env": [
+    "ZAMP_AUTH_TOKEN"
+   ],
+   "call": {
+    "kind": "emit",
+    "fn": "error",
+    "content": "x"
+   },
+   "expect": {
+    "requests": [],
+    "result": {
+     "ok": false,
+     "error": "'ZAMP_AUTH_TOKEN'"
+    }
+   }
+  },
+  {
+   "name": "an_emit_on_an_unknown_host_is_a_value_too",
+   "env": {
+    "ZAMP_SDK_EXECUTION_HOST": "laptop"
+   },
+   "call": {
+    "kind": "emit",
+    "fn": "info",
+    "content": "x"
+   },
+   "expect": {
+    "requests": [],
+    "result": {
+     "ok": false,
+     "error": "ZAMP_SDK_EXECUTION_HOST='laptop' is not a known execution host (expected one of: actions_hub, api)"
+    }
+   }
+  },
+  {
+   "name": "an_emit_that_needs_approval_halts",
+   "call": {
+    "kind": "emit",
+    "fn": "info",
+    "content": "x"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "APPROVAL_REQUIRED",
+      "policy_result_id": "pr-1",
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "text",
+         "content": "x"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "exit_code": 43,
+    "stdout_markers": [
+     "__ZAMP_SDK_TOOL_APPROVAL__ \\{\"policy_result_id\": \"pr-1\", \"action_name\": \"emit_log\"\\}"
+    ]
+   }
+  },
+  {
+   "name": "emit_log_sends_a_block_as_it_was_given",
+   "env": {
+    "ZAMP_TOOL_CALL_ID": "tc1"
+   },
+   "call": {
+    "kind": "emit_log",
+    "block": {
+     "type": "tool_use",
+     "id": "call-1",
+     "name": "LIST",
+     "display_name": "List",
+     "display_title": "",
+     "input_json": "{}",
+     "tool_call": {
+      "a": [
+       1,
+       null
+      ]
+     },
+     "index": 3,
+     "is_complete": false,
+     "start_timestamp": "2026-12-22T10:00:00Z",
+     "stop_timestamp": "2026-12-22T10:00:01Z",
+     "parent_block_id": "mine"
+    },
+    "level": "error",
+    "configure": {
+     "level": "error"
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "type": "tool_use",
+         "id": "call-1",
+         "name": "LIST",
+         "display_name": "List",
+         "display_title": "",
+         "input_json": "{}",
+         "tool_call": {
+          "a": [
+           1,
+           null
+          ]
+         },
+         "index": 3,
+         "is_complete": false,
+         "start_timestamp": "2026-12-22T10:00:00Z",
+         "stop_timestamp": "2026-12-22T10:00:01Z",
+         "parent_block_id": "mine"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_log_fills_in_what_a_block_leaves_out",
+   "env": {
+    "ZAMP_TOOL_CALL_ID": "tc1"
+   },
+   "call": {
+    "kind": "emit_log",
+    "block": {
+     "type": "tool_result"
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": null,
+         "name": null,
+         "content": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_log_below_the_level_sends_nothing",
+   "call": {
+    "kind": "emit_log",
+    "block": {
+     "type": "text",
+     "content": "x"
+    },
+    "level": "debug"
+   },
+   "expect": {
+    "requests": [],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_tool_use_sends_python_json_input",
+   "call": {
+    "kind": "emit_tool_use",
+    "name": "LIST_EVENTS",
+    "display_title": "Fetching",
+    "input": {
+     "b": 1,
+     "a": [
+      "é",
+      2.5,
+      null
+     ]
+    },
+    "id": "call-1"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_use",
+         "id": "call-1",
+         "name": "LIST_EVENTS",
+         "display_name": null,
+         "display_title": "Fetching",
+         "input_json": "{\"b\": 1, \"a\": [\"\\u00e9\", 2.5, null]}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": "call-1"
+   }
+  },
+  {
+   "name": "emit_tool_use_mints_an_id",
+   "call": {
+    "kind": "emit_tool_use",
+    "name": "X"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "X",
+         "display_name": null,
+         "display_title": null,
+         "input_json": null,
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": "<as:id>"
+   }
+  },
+  {
+   "name": "emit_tool_use_gives_the_id_of_a_block_that_did_not_arrive",
+   "call": {
+    "kind": "emit_tool_use",
+    "name": "X"
+   },
+   "responses": [
+    {
+     "status": 403,
+     "body": {
+      "message": "no"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "X",
+         "display_name": null,
+         "display_title": null,
+         "input_json": null,
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     }
+    ],
+    "result": "<re:emit_[0-9a-f]{32}>"
+   }
+  },
+  {
+   "name": "emit_tool_result_pretty_prints_an_object",
+   "call": {
+    "kind": "emit_tool_result",
+    "id": "call-1",
+    "content": {
+     "n": 2,
+     "items": [
+      {
+       "k": null
+      }
+     ],
+     "e": {},
+     "l": [],
+     "s": "é, [x]: \""
+    },
+    "name": "LIST_EVENTS"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_result",
+         "id": "call-1",
+         "name": "LIST_EVENTS",
+         "content": "{\n  \"n\": 2,\n  \"items\": [\n    {\n      \"k\": null\n    }\n  ],\n  \"e\": {},\n  \"l\": [],\n  \"s\": \"\\u00e9, [x]: \\\"\"\n}"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_tool_result_of_none_reads_success",
+   "call": {
+    "kind": "emit_tool_result",
+    "id": "call-1",
+    "content": null
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_result",
+         "id": "call-1",
+         "name": null,
+         "content": "Success (no output)"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_tool_result_of_a_string_is_the_string",
+   "call": {
+    "kind": "emit_tool_result",
+    "id": "call-1",
+    "content": "sent é",
+    "name": "LIST_EVENTS"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_result",
+         "id": "call-1",
+         "name": "LIST_EVENTS",
+         "content": "sent é"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_tool_result_of_an_empty_string_is_empty",
+   "call": {
+    "kind": "emit_tool_result",
+    "id": "call-1",
+    "content": "",
+    "name": "LIST_EVENTS"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_result",
+         "id": "call-1",
+         "name": "LIST_EVENTS",
+         "content": ""
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_tool_result_of_a_number_is_pythons_str",
+   "call": {
+    "kind": "emit_tool_result",
+    "id": "call-1",
+    "content": 2.0,
+    "name": "LIST_EVENTS"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_result",
+         "id": "call-1",
+         "name": "LIST_EVENTS",
+         "content": "2.0"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_tool_result_of_a_boolean_is_pythons_str",
+   "call": {
+    "kind": "emit_tool_result",
+    "id": "call-1",
+    "content": true,
+    "name": "LIST_EVENTS"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_result",
+         "id": "call-1",
+         "name": "LIST_EVENTS",
+         "content": "True"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "auto_action_logs_wrap_a_call",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "list",
+    "params": {
+     "b": 1,
+     "a": "x"
+    },
+    "summary": "Listing"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": {
+       "n": 2.0
+      },
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "list",
+         "display_name": null,
+         "display_title": "Listing",
+         "input_json": "{\"b\": 1, \"a\": \"x\"}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "list",
+       "params": {
+        "b": 1,
+        "a": "x"
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Listing",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/a1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "list",
+         "content": "{\n  \"n\": 2.0\n}"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "result": {
+     "n": 2.0
+    }
+   }
+  },
+  {
+   "name": "auto_action_logs_of_a_call_without_a_summary_or_a_result",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "touch",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "touch",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "touch",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "touch",
+         "content": "Success (no output)"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "auto_action_logs_keep_an_empty_summary",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "touch",
+    "params": {},
+    "mode": "INLINE",
+    "summary": ""
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": "ok",
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "touch",
+         "display_name": null,
+         "display_title": "",
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "touch",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "",
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "touch",
+         "content": "ok"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "result": "ok"
+   }
+  },
+  {
+   "name": "auto_action_logs_close_a_failed_call",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "1"
+   },
+   "call": {
+    "kind": "action",
+    "action": "bad",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "CANCELED"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "bad",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "bad",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "bad",
+         "content": "FAILED: Action a1 CANCELED: unknown error"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "error": "Action a1 CANCELED: unknown error"
+   }
+  },
+  {
+   "name": "auto_action_logs_close_on_approval_before_the_exit",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "pay",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "APPROVAL_REQUIRED",
+      "policy_result_id": "pr-1",
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "pay",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "pay",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "pay",
+         "content": "Waiting for approval"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "exit_code": 43,
+    "stdout_markers": [
+     "__ZAMP_SDK_TOOL_APPROVAL__ \\{\"policy_result_id\": \"pr-1\", \"action_name\": \"pay\"\\}"
+    ]
+   }
+  },
+  {
+   "name": "a_block_that_does_not_open_is_not_closed",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 403,
+     "body": {
+      "message": "no"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "a",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "a_block_that_does_not_close_leaves_the_result_alone",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    },
+    {
+     "status": 403,
+     "body": {
+      "message": "no"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "a",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "a",
+         "content": "1"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "log_action_false_overrides_the_run",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "log_action": false
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "log_action_true_overrides_the_run",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "log_action": true
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "a",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "a",
+         "content": "1"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "log_action_never_shows_emit_log",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "emit_log",
+    "params": {},
+    "mode": "INLINE",
+    "log_action": true
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "configure_auto_action_logs_wins_over_the_run",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "configure": {
+     "auto_action_logs": false
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "silencing_the_programs_lines_leaves_the_action_logs",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "configure": {
+     "level": "error",
+     "enabled": false
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "a",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "a",
+         "content": "1"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "no_action_log_without_a_channel",
+   "env": {
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "log_action": true
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "no_action_log_for_a_call_to_another_deployment",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "ambient_base_url": "https://elsewhere.invalid",
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "log_action": true
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "no_action_log_for_a_call_with_another_token",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true",
+    "ZAMP_AUTH_TOKEN": "another-token"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "log_action": true
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "emit_log_of_no_block_is_a_value_too",
+   "call": {
+    "kind": "emit_log",
+    "block": null
+   },
+   "expect": {
+    "requests": [],
+    "result": {
+     "ok": false,
+     "error": "<any>"
+    }
+   }
+  },
+  {
+   "name": "emit_tool_result_of_a_number_too_large_reads_infinity",
+   "call": {
+    "kind": "emit_tool_result",
+    "id": "call-1",
+    "content": {
+     "score": 1e999,
+     "l": [
+      1e999
+     ]
+    },
+    "name": "LIST_EVENTS"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_result",
+         "id": "call-1",
+         "name": "LIST_EVENTS",
+         "content": "{\n  \"score\": Infinity,\n  \"l\": [\n    Infinity\n  ]\n}"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "emit_tool_result_of_infinity_alone_is_pythons_str",
+   "call": {
+    "kind": "emit_tool_result",
+    "id": "call-1",
+    "content": 1e999,
+    "name": "LIST_EVENTS"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "tool_result",
+         "id": "call-1",
+         "name": "LIST_EVENTS",
+         "content": "inf"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "bind_logging_config_wins_over_the_environment",
+   "env": {
+    "ZAMP_LOG_LEVEL": "error",
+    "ZAMP_LOG_ENABLED": "false"
+   },
+   "call": {
+    "kind": "emit",
+    "fn": "debug",
+    "content": "x",
+    "bind_logging_config": {
+     "level": "DEBUG",
+     "enabled": true,
+     "auto_action_logs": true
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": null,
+         "type": "text",
+         "content": "x"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "summary": "Emit log to current agent context"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     }
+    ],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "bind_logging_config_of_none_hides_the_environment",
+   "env": {
+    "ZAMP_LOG_LEVEL": "debug"
+   },
+   "call": {
+    "kind": "emit",
+    "fn": "debug",
+    "content": "x",
+    "bind_logging_config": null
+   },
+   "expect": {
+    "requests": [],
+    "result": {
+     "ok": true,
+     "error": null
+    }
+   }
+  },
+  {
+   "name": "bind_logging_config_of_none_turns_the_action_logs_off",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "bind_logging_config": null
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "bind_logging_config_turns_the_action_logs_on",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "bind_logging_config": {
+     "level": "DEBUG",
+     "enabled": true,
+     "auto_action_logs": true
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "a",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "a",
+         "content": "1"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "a_trailing_slash_does_not_make_another_deployment",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "ambient_base_url": "{base}/",
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": 1,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "a",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "a",
+         "content": "1"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "result": 1
+   }
+  },
+  {
+   "name": "log_action_never_shows_mock_call",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "mock_call",
+    "params": {},
+    "mode": "INLINE",
+    "log_action": true
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "mock_call",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "log_action_never_shows_eval_observed_step",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "eval_observed_step",
+    "params": {},
+    "mode": "INLINE",
+    "log_action": true
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "eval_observed_step",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "log_action_never_shows_eval_read_trace",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "eval_read_trace",
+    "params": {},
+    "mode": "INLINE",
+    "log_action": true
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "eval_read_trace",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": null
+   }
+  },
+  {
+   "name": "a_result_that_does_not_fit_closes_the_block_as_failed",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE",
+    "into_object_with_id": true
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": "text",
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "a",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "a",
+         "content": "<re:FAILED: [\\s\\S]+>"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ],
+    "error": "<any>"
+   }
+  },
+  {
+   "name": "a_number_too_large_in_a_result_is_shown",
+   "env": {
+    "ZAMP_CHANNEL_TYPE": "conversation",
+    "ZAMP_CHANNEL_ID": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+    "ZAMP_STREAMING_ID": "s1",
+    "ZAMP_MESSAGE_ID": "m1",
+    "ZAMP_TOOL_CALL_ID": "tc1",
+    "ZAMP_RUN_ID": "r1",
+    "ZAMP_AUTO_ACTION_LOGS": "true"
+   },
+   "call": {
+    "kind": "action",
+    "action": "a",
+    "params": {},
+    "mode": "INLINE"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e1",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "a1",
+      "status": "COMPLETED",
+      "result": {
+       "score": 1e999
+      },
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "e2",
+      "status": "COMPLETED",
+      "result": null,
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_use",
+         "id": "<as:id>",
+         "name": "a",
+         "display_name": null,
+         "display_title": null,
+         "input_json": "{}",
+         "tool_call": null
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e1"
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "a",
+       "params": {},
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "rerun_chain_id": "tc1",
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "emit_log",
+       "params": {
+        "block": {
+         "index": 0,
+         "is_complete": true,
+         "start_timestamp": null,
+         "stop_timestamp": null,
+         "parent_block_id": "tc1",
+         "type": "tool_result",
+         "id": "<as:id>",
+         "name": "a",
+         "content": "{\n  \"score\": Infinity\n}"
+        }
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "channel_context": {
+        "channel_type": "conversation",
+        "channel_id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "streaming_id": "s1",
+        "message_id": "m1",
+        "tool_call_id": "tc1",
+        "run_id": "r1"
+       },
+       "summary": "Emit log to current agent context",
+       "rerun_chain_id": "tc1"
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/e2"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,16 +1,16 @@
 # zamp-sdk: the rule for agents and people
 
 This repository holds two SDKs: `python/` (`zamp-sdk` on PyPI) and `go/` (module
-`github.com/Zampfi/zamp-sdk/go/v2`). Python has every module. Go has the ones Go code needs today: action calls,
-datasets, the run context and the version. Where a module is in both, the two must behave the same: Python's
+`github.com/Zampfi/zamp-sdk/go/v2`). Python has every module. Go has them too, except mocks, evals and what
+runs only inside Pantheon's Python workers. Where a module is in both, the two must behave the same: Python's
 behaviour is the reference, and Go copies its quirks rather than fixing them, unless both change together.
 
 ## Which SDK a change goes in
 
 - **A module in both languages changes in both, in one pull request.**
 - **A module in one language changes there only**, and has a row in `PARITY.md` that says `Python only: <reason>` or
-  `Go only: <reason>`. The same goes for one behaviour of a shared module (Python shows an action call as a log
-  block; Go does not).
+  `Go only: <reason>`. The same goes for one behaviour of a shared module (Python captures a run's steps for its
+  ActionsHub host; Go does not).
 - **When Go first needs a Python-only module, port it in that pull request**, together with its shared cases in
   `conformance/cases/`, its keys in `go/spec_test.go` (out of `pythonOnly`), and its `PARITY.md` rows turned to `both`.
   Until then it stays Python only.

@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- **Added: the Go SDK, in `go/`** (module `github.com/Zampfi/zamp-sdk/go/v2`), with the parts
-  Go code needs today: platform actions (`actionexecutor`), datasets (`db/datasets`) and the run context
-  (`zampcontext`), plus a stub platform for tests (`ztest`). These behave as in Python, and carry the Python names in
-  Go's spelling. Dataset statements are written with squirrel, as Python's are with SQLAlchemy. Logging, asking a person, checkpoints, mocks and evals stay Python only until Go code needs them. Each
+- **Added: the Go SDK, in `go/`** (module `github.com/Zampfi/zamp-sdk/go/v2`): platform actions
+  (`actionexecutor`), datasets (`db/datasets`), log blocks in the live message (`logging`), asking a person
+  (`userinput`), resumable programs (`checkpoint`) and the run context (`zampcontext`), plus a stub platform for tests
+  (`ztest`). These behave as in Python, and carry the Python names in Go's spelling. Dataset statements are written
+  with squirrel, as Python's are with SQLAlchemy. Mocks and evals stay Python only until Go code needs them. Each
   release also tags `go/vX.Y.Z` with the same number. `spec/wire.yaml`, the shared cases in `conformance/` and
   `PARITY.md` keep the shared modules the same; the rule is in `AGENTS.md`.
 - **Breaking for git installs: the Python SDK moved into `python/`.** The package on PyPI is unchanged. An install

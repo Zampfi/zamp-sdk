@@ -1,6 +1,7 @@
 // Package ztest is a stub Zamp platform for tests of code that uses the SDK: an HTTP server that
 // answers POST /actions and GET /actions/{id} from per-action handlers and records every
-// request, plus CaptureExit for code that halts the process (a call that needs approval).
+// request, plus CaptureExit for code that halts the process (a call that needs approval, a question
+// to a person).
 //
 //	p := ztest.New(t)
 //	p.Handle("agent_db_execute_sql", func(r ztest.Request) ztest.Reply {
@@ -13,6 +14,10 @@
 // path does; a handler's HTTP error (HTTPError) is the answer to the POST itself, because the
 // platform refuses a request before any action exists. While a stub is open, the SDK's waits between polls and retries are skipped, so
 // tests using it must not run in parallel with other SDK tests.
+//
+// Log blocks are emit_log calls and questions are request_user_input calls: read them back with
+// Requests or Last. A checkpoint's file goes under HOME: give a test its own with
+// t.Setenv("HOME", t.TempDir()).
 package ztest
 
 import (
@@ -30,6 +35,7 @@ import (
 
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/proc"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 )
 
@@ -161,9 +167,7 @@ func (p *Pantheon) serve(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	req := Request{Method: r.Method, Path: r.URL.Path, Header: r.Header.Clone(), Raw: raw}
 	if len(raw) > 0 {
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		dec.UseNumber()
-		_ = dec.Decode(&req.Body)
+		_ = pyjson.Unmarshal(raw, &req.Body)
 		req.Action, _ = req.Body["action_name"].(string)
 		req.Params, _ = req.Body["params"].(map[string]any)
 	}
@@ -239,24 +243,26 @@ func write(w http.ResponseWriter, reply Reply, id string) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// Exit is what CaptureExit observed.
+// Exit is what CaptureExit observed: whether the SDK ended the program, with which code, and the
+// lines the SDK printed.
 type Exit struct {
 	Exited bool
 	Code   int
 	Stdout string
+	Stderr string
 }
 
 type exitSignal struct{ code int }
 
-// CaptureExit runs fn with the SDK's process exit and its stdout lines captured: code that halts
-// (a call that needs approval) returns here instead of ending the test binary. Not safe for
-// parallel tests.
+// CaptureExit runs fn with the SDK's process exit and its stdout and stderr lines captured: code
+// that halts (a call that needs approval, a question to a person) returns here instead of ending the
+// test binary. Not safe for parallel tests.
 func CaptureExit(fn func()) (e Exit) {
-	var out bytes.Buffer
-	restore := proc.Replace(&out, func(code int) { panic(exitSignal{code}) })
+	var out, errOut bytes.Buffer
+	restore := proc.Replace(&out, &errOut, func(code int) { panic(exitSignal{code}) })
 	defer func() {
 		restore()
-		e.Stdout = out.String()
+		e.Stdout, e.Stderr = out.String(), errOut.String()
 		if r := recover(); r != nil {
 			sig, ok := r.(exitSignal)
 			if !ok {
