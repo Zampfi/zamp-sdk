@@ -63,14 +63,19 @@ func toWire(v any) (any, error) {
 		if rv.IsNil() {
 			return nil, nil
 		}
-		if binary(rv.Type().Elem()) {
-			return toWire(rv.Elem().Interface())
+		switch elem := rv.Type().Elem(); elem.Kind() {
+		case reflect.Slice, reflect.Array, reflect.Map, reflect.Pointer:
+			return toWire(rv.Elem().Interface()) // sent, and checked, as the value it points to
+		default:
+			if binary(elem) {
+				return toWire(rv.Elem().Interface())
+			}
 		}
 	case reflect.Slice, reflect.Array, reflect.Map:
 		if binary(rv.Type()) {
 			return `\x` + hex.EncodeToString(rv.Bytes()), nil
 		}
-		if holdsBinary(rv) {
+		if holdsBinary(rv, 0) {
 			return nil, errors.New("holds a []byte or a time.Duration inside a list or a map, which has no wire form: pass each as its own argument, or as text with a cast in the SQL")
 		}
 	}
@@ -91,8 +96,12 @@ func binary(t reflect.Type) bool {
 	return t == durationType || (t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8)
 }
 
-// holdsBinary looks for a binary value below rv, a list or a map.
-func holdsBinary(rv reflect.Value) bool {
+// holdsBinary looks for a binary value below rv, a list or a map. It stops at a depth no real
+// argument has: a value that holds itself is left to the JSON encoder, which reports it.
+func holdsBinary(rv reflect.Value, depth int) bool {
+	if depth > 64 {
+		return false
+	}
 	for rv.Kind() == reflect.Interface || rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
 			return false
@@ -112,13 +121,13 @@ func holdsBinary(rv reflect.Value) bool {
 			}
 		}
 		for i := 0; i < rv.Len(); i++ {
-			if holdsBinary(rv.Index(i)) {
+			if holdsBinary(rv.Index(i), depth+1) {
 				return true
 			}
 		}
 	case reflect.Map:
 		for it := rv.MapRange(); it.Next(); {
-			if holdsBinary(it.Value()) {
+			if holdsBinary(it.Value(), depth+1) {
 				return true
 			}
 		}

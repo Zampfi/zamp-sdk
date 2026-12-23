@@ -87,11 +87,9 @@ The wire is the same. These are the differences a caller can meet:
 - When the caller's `context.Context` is cancelled or runs out of time, the call returns the context's error
   (`errors.Is(err, context.Canceled)`), with the action's id when it was waiting for one. The action goes on at
   the platform.
-- Connections are kept between calls; Python opens one for every request. A request that meets a kept connection
-  the server has already closed is sent once more on a new one.
+- A connection is kept for the next call for one second; Python opens one for every request.
 
 ## Test code that uses the SDK
 
 `ztest.New(t)` starts a stub platform: register a handler per action, run your code with `p.Context(ctx)`, and
 read back every request. `ztest.CaptureExit` observes a program that halts for an approval.
-[`examples/actions_and_datasets`](examples/actions_and_datasets) runs against it: `go run ./examples/actions_and_datasets`.

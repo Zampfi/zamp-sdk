@@ -7,8 +7,8 @@ Fails (exit 1) when:
 - a public Python name is in no row: the __all__ of zamp_sdk and of each zamp_sdk.<package>, and,
   where a package exports a module of its own (db exports datasets), that module's public
   functions and classes;
-- an exported top-level Go identifier of a public package (go/, minus internal/, conformance/ and
-  examples/) is in no row;
+- an exported top-level Go identifier of a public package (go/, minus internal/ and conformance/)
+  is in no row;
 - a row's status does not match its cells ("both" needs names on both sides, "Python only: <reason>"
   none on the Go side, "Go only: <reason>" none on the Python side).
 
@@ -29,7 +29,7 @@ ROOT = Path(__file__).absolute().parent.parent
 PY = ROOT / "python" / "zamp_sdk"
 GO = ROOT / "go"
 TABLE = ROOT / "PARITY.md"
-GO_SKIP = {"internal", "conformance", "examples"}
+GO_SKIP = {"internal", "conformance"}
 
 
 # --- Python ------------------------------------------------------------------------------------

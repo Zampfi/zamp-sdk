@@ -356,7 +356,11 @@ func sharedClient() *http.Client {
 			DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 			ForceAttemptHTTP2:   true,
 			MaxIdleConnsPerHost: 8,
-			IdleConnTimeout:     90 * time.Second,
+			// A kept connection is used again only within a second. Servers and proxies keep an
+			// idle connection for several seconds at the least, so a request never goes out on
+			// one that the other side has just closed: it would fail with no way to tell whether
+			// it ran, and a POST cannot be sent twice. Python opens a connection per request.
+			IdleConnTimeout:     time.Second,
 			TLSHandshakeTimeout: 10 * time.Second,
 		}}
 	})
@@ -448,13 +452,6 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	// A kept connection may be dead when the next request goes out on it: the server closed it
-	// while it sat idle. net/http then sends a GET once more on a new connection by itself, but
-	// not a POST. This entry (an empty one is never written to the wire) tells it to do the same
-	// for our POSTs. It applies only to a connection used before that fails before the first byte
-	// of an answer; a request that got an answer, or failed on a new connection, is never sent
-	// again. Python opens a connection per request and cannot meet this.
-	req.Header["X-Idempotency-Key"] = nil
 	resp, err := sharedClient().Do(req)
 	if err != nil {
 		if stop := caller.Err(); stop != nil {

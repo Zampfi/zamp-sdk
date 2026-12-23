@@ -6,9 +6,9 @@ same pull request.
 
 The files are the modules both SDKs have: `platform` (action calls), `db` (datasets) and `context`. A
 Python-only module has no cases here, only Python's own tests; the pull request that ports it to Go adds
-its file and the call kinds it needs to both runners.
+its file and the call kinds it needs to both runners. The cases live here; each runner lives with its SDK.
 
-    python conformance/run_python.py          # the Python SDK (zamp_sdk importable)
+    python python/conformance/run.py          # the Python SDK (zamp_sdk importable)
     cd go && go test ./conformance/           # the Go SDK
 
 ## Case format (`cases/<module>.json`: `{"about", "cases": [...]}`)

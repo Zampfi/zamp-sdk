@@ -127,7 +127,7 @@ func TestTableTransactionStream(t *testing.T) {
 	}
 	last, _ := p.Last(datasets.ActionExecuteSql)
 	params, _ := json.Marshal(last.Params)
-	if string(params) != `{"max_result_rows":2,"statements":[{"args":["a",2],"sql":"SELECT * FROM (SELECT id FROM inv WHERE x = $1) AS _zamp_page WHERE _zamp_page.\"id\" \u003e $2 ORDER BY _zamp_page.\"id\" LIMIT 2"}]}` {
+	if string(params) != `{"max_result_rows":2,"statements":[{"args":["a",2],"sql":"SELECT * FROM (SELECT id FROM inv WHERE x = $1\n) AS _zamp_page WHERE _zamp_page.\"id\" \u003e $2 ORDER BY _zamp_page.\"id\" LIMIT 2"}]}` {
 		t.Errorf("page 2 params %s", params)
 	}
 }
@@ -386,5 +386,50 @@ func TestArgumentsThatKnowTheirDatabaseValue(t *testing.T) {
 	r, _ := p.Last(datasets.ActionExecuteSql)
 	if want := `"args": ["open", null, 7, "2026-12-21T10:00:00+00:00", "p"]`; !strings.Contains(string(r.Raw), want) {
 		t.Fatalf("body %s\nwant %s", r.Raw, want)
+	}
+}
+
+// A pointer to a list is checked like the list, and a value that holds itself is an error, not a
+// crash.
+func TestArgumentsBehindAPointerAndCycles(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows()) })
+	ctx := p.Context(context.Background())
+	waits, names := []time.Duration{time.Second}, []string{"a", "b"}
+	var e *datasets.AgentDbError
+	if _, err := datasets.Execute(ctx, datasets.S("SELECT $1", &waits)); !errors.As(err, &e) || !strings.Contains(err.Error(), "argument $1") {
+		t.Fatalf("a pointer to a list of durations: got %v", err)
+	}
+	if _, err := datasets.Execute(ctx, datasets.S("SELECT $1", &names)); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := p.Last(datasets.ActionExecuteSql); !strings.Contains(string(r.Raw), `"args": [["a", "b"]]`) {
+		t.Fatalf("body %s", r.Raw)
+	}
+	loop := map[string]any{}
+	loop["self"] = loop
+	sent := len(p.Requests())
+	if _, err := datasets.Execute(ctx, datasets.S("SELECT $1", loop)); err == nil || len(p.Requests()) != sent {
+		t.Fatalf("a value that holds itself: got %v after %d more requests", err, len(p.Requests())-sent)
+	}
+}
+
+// Stream wraps the statement in parentheses, so what ends the statement must not break them.
+func TestStreamTakesAStatementWithAnEndingOrAComment(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows(map[string]any{"id": 1})) })
+	ctx := p.Context(context.Background())
+	for sql, want := range map[string]string{
+		"SELECT id FROM t; \n":       "SELECT * FROM (SELECT id FROM t\n) AS _zamp_page ORDER BY",
+		"SELECT id FROM t -- newest": "SELECT * FROM (SELECT id FROM t -- newest\n) AS _zamp_page ORDER BY",
+	} {
+		if err := datasets.Stream(ctx, datasets.S(sql), func([]datasets.Row) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		r, _ := p.Last(datasets.ActionExecuteSql)
+		got, _ := r.Params["statements"].([]any)[0].(map[string]any)["sql"].(string)
+		if !strings.HasPrefix(got, want) {
+			t.Errorf("for %q the page statement is %q", sql, got)
+		}
 	}
 }

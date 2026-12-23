@@ -1,6 +1,6 @@
 """Run the conformance cases against the Python SDK (zamp_sdk importable: installed, or on PYTHONPATH).
 
-    python conformance/run_python.py [cases dir or file ...]
+    python python/conformance/run.py [cases dir or file ...]
 
 Each case starts a stub platform that answers requests from the case's `responses` in order and
 records them, runs one SDK call, and checks the requests, the result or error, the exit code and
@@ -21,13 +21,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import sqlalchemy as sa
+
 import zamp_sdk
 from zamp_sdk import ActionExecutor, ExecutionMode, RetryPolicy
 from zamp_sdk.context import resolve_channel_context
 from zamp_sdk.db import datasets
 
 TOKEN = "conformance-token"
-CASES_DIR = Path(__file__).resolve().parent / "cases"
+CASES_DIR = Path(__file__).resolve().parents[2] / "conformance" / "cases"
 MARKER_PREFIX = "__ZAMP_SDK_"
 
 
@@ -130,9 +131,7 @@ async def run_call(call, url):
             auth_token=TOKEN if explicit else None,
             summary=call.get("summary"),
             execution_mode=ExecutionMode(call["mode"]) if call.get("mode") else None,
-            action_start_to_close_timeout=timedelta(
-                seconds=call["start_to_close_seconds"]
-            )
+            action_start_to_close_timeout=timedelta(seconds=call["start_to_close_seconds"])
             if "start_to_close_seconds" in call
             else None,
             action_retry_policy=RetryPolicy(
@@ -146,11 +145,7 @@ async def run_call(call, url):
         )
     if kind == "channel_context":
         context = resolve_channel_context()
-        return (
-            None
-            if context is None
-            else context.model_dump(mode="json", exclude_defaults=True)
-        )
+        return None if context is None else context.model_dump(mode="json", exclude_defaults=True)
     if kind == "db_execute":
         mode = ExecutionMode(call["mode"]) if call.get("mode") else None
         return await datasets.execute(
@@ -160,28 +155,20 @@ async def run_call(call, url):
             execution_mode=mode,
         )
     if kind == "db_transaction":
-        async with datasets.transaction(
-            max_result_rows=call.get("max_result_rows")
-        ) as tx:
+        async with datasets.transaction(max_result_rows=call.get("max_result_rows")) as tx:
             for st in call["statements"]:
                 tx.add(py_statement(st["py"]), expected_rows=st.get("expected_rows"))
         return tx.results
     if kind == "db_table":
         return project_table(await datasets.table(call["name"]))
     if kind == "db_create":
-        return project_table(
-            await datasets.create(
-                table_from(call["py"]), if_exists=call.get("if_exists", "error")
-            )
-        )
+        return project_table(await datasets.create(table_from(call["py"]), if_exists=call.get("if_exists", "error")))
     if kind == "db_drop":
         return await datasets.drop(call["name"])
     if kind == "db_stream":
         table = table_from(call["py"])
         pages = []
-        async for page in datasets.stream(
-            sa.select(table), page_size=call["page_size"], key=call.get("key", "id")
-        ):
+        async for page in datasets.stream(sa.select(table), page_size=call["page_size"], key=call.get("key", "id")):
             pages.append(page)
         return pages
     raise ValueError(f"unknown call kind {kind}")
@@ -224,14 +211,10 @@ def check(expect, stub, outcome, error, exit_code, stdout):
             )
         for i, (got, want) in enumerate(zip(stub.seen, wanted)):
             if (got["method"], got["path"]) != (want["method"], want["path"]):
-                problems.append(
-                    f"request {i}: {got['method']} {got['path']}, want {want['method']} {want['path']}"
-                )
+                problems.append(f"request {i}: {got['method']} {got['path']}, want {want['method']} {want['path']}")
             for k, v in (want.get("headers") or {}).items():
                 if got["headers"].get(k.lower()) != v:
-                    problems.append(
-                        f"request {i} header {k} = {got['headers'].get(k.lower())!r}, want {v!r}"
-                    )
+                    problems.append(f"request {i} header {k} = {got['headers'].get(k.lower())!r}, want {v!r}")
             for k in want.get("absent_headers") or []:
                 if k.lower() in got["headers"]:
                     problems.append(f"request {i} sent header {k}")
@@ -244,9 +227,7 @@ def check(expect, stub, outcome, error, exit_code, stdout):
         problems.append(f"exited with {exit_code}")
     markers = [line for line in stdout.splitlines() if line.startswith(MARKER_PREFIX)]
     wanted_markers = expect.get("stdout_markers", [])
-    if len(markers) != len(wanted_markers) or not all(
-        re.fullmatch(w, m) for w, m in zip(wanted_markers, markers)
-    ):
+    if len(markers) != len(wanted_markers) or not all(re.fullmatch(w, m) for w, m in zip(wanted_markers, markers)):
         problems.append(f"stdout markers {markers!r}, want {wanted_markers!r}")
     if "error" in expect:
         want = expect["error"].replace("{base}", stub.url)

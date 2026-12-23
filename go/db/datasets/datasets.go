@@ -260,6 +260,9 @@ func Stream(ctx context.Context, st Stmt, fn func([]Row) error, opts ...Option) 
 		return &AgentDbError{Message: fmt.Sprintf("stream() needs a page size of at least 1, not %d", o.pageSize), StatementIndex: -1}
 	}
 	quoted := `"` + strings.ReplaceAll(o.key, `"`, `""`) + `"`
+	// What ends the statement must not break the parentheses put around it: a final ";" is
+	// dropped, and the line break below lets a final "--" comment end before the ")".
+	inner := strings.TrimRight(st.SQL, "; \t\r\n")
 	var cursor any
 	for {
 		args := append([]any(nil), st.Args...)
@@ -268,7 +271,7 @@ func Stream(ctx context.Context, st Stmt, fn func([]Row) error, opts ...Option) 
 			args = append(args, cursor)
 			where = fmt.Sprintf(" WHERE _zamp_page.%s > $%d", quoted, len(args))
 		}
-		page := Stmt{SQL: fmt.Sprintf("SELECT * FROM (%s) AS _zamp_page%s ORDER BY _zamp_page.%s LIMIT %d", st.SQL, where, quoted, o.pageSize), Args: args}
+		page := Stmt{SQL: fmt.Sprintf("SELECT * FROM (%s\n) AS _zamp_page%s ORDER BY _zamp_page.%s LIMIT %d", inner, where, quoted, o.pageSize), Args: args}
 		rows, err := Execute(ctx, page, MaxResultRows(o.pageSize), ExecutionMode(o.executionMode))
 		if err != nil {
 			return err

@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -9,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -264,9 +262,6 @@ func TestTheTimeoutAndTheContentTypeAsPythonSendsThem(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		bodies, types = append(bodies, string(b)), append(types, r.Method+" "+r.Header.Get("Content-Type"))
-		if _, sent := r.Header["X-Idempotency-Key"]; sent {
-			t.Error("the mark that lets net/http send a request again on a new connection went out on the wire")
-		}
 		_, _ = io.WriteString(w, done)
 	}))
 	t.Cleanup(srv.Close)
@@ -357,52 +352,32 @@ func TestTheCallersStopIsAlwaysTheContextsError(t *testing.T) {
 	}
 }
 
-// A kept connection can be dead by the time the next request goes out on it: the server closed it
-// while it sat idle. The request is then sent once more on a new connection, and the caller sees
-// no error. (The platform's own code does the same for a pooled database connection.)
-func TestARequestOnADeadKeptConnectionIsSentAgain(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ln.Close() })
-	var answered atomic.Int64
-	answer := func(c net.Conn, r *bufio.Reader) bool {
-		req, err := http.ReadRequest(r)
-		if err != nil {
-			return false
-		}
-		_, _ = io.Copy(io.Discard, req.Body)
-		answered.Add(1)
-		_, _ = io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "+strconv.Itoa(len(done))+"\r\n\r\n"+done)
-		return true
-	}
-	go func() {
-		for n := 0; ; n++ {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func(first bool) {
-				defer c.Close()
-				r := bufio.NewReader(c)
-				if !answer(c, r) || !first {
-					return
-				}
-				// The first connection answers one request, then dies the moment the next one
-				// arrives on it: the request is on the wire, and no answer comes.
-				_, _ = r.Peek(1)
-			}(n == 0)
-		}
-	}()
-	cfg := core.SdkConfig{BaseUrl: "http://" + ln.Addr().String(), AuthToken: "t"}
-	for i := 0; i < 2; i++ {
-		got, err := core.Execute(context.Background(), core.Request{Action: "x", Config: cfg, Mode: core.ExecutionModeInline})
-		if err != nil || string(got) != `{"ok":true}` {
-			t.Fatalf("call %d: %s %v", i+1, got, err)
+// A kept connection is used again only within a second, so a request never goes out on one that
+// the server has just closed for being idle: such a POST fails with no way to tell whether it ran.
+func TestAKeptConnectionIsUsedAgainOnlyWithinASecond(t *testing.T) {
+	var opened atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, done) }))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
 		}
 	}
-	if n := answered.Load(); n != 2 {
-		t.Fatalf("the platform answered %d requests, want 2: each call exactly once", n)
+	srv.Start()
+	t.Cleanup(srv.Close)
+	call := func() {
+		t.Helper()
+		if _, err := core.Execute(context.Background(), core.Request{Action: "x", Mode: core.ExecutionModeInline, Config: core.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call()
+	call()
+	if n := opened.Load(); n != 1 {
+		t.Fatalf("two calls in a row opened %d connections, want 1", n)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	call()
+	if n := opened.Load(); n != 2 {
+		t.Fatalf("a call after more than a second opened %d connections in all, want 2", n)
 	}
 }
