@@ -68,6 +68,10 @@ func (tx *Tx) Commit(ctx context.Context) error {
 	if len(tx.statements) == 0 {
 		return nil
 	}
+	if err := ctx.Err(); err != nil {
+		// The context had ended before the call: nothing goes out, and the transaction can still be sent.
+		return fmt.Errorf("stopped before sending the transaction: %w", err)
+	}
 	tx.sent = true
 	raw, err := call(ctx, ActionExecuteSql, executeParams{Statements: tx.statements, MaxResultRows: tx.opts.maxResultRows}, tx.opts.executionMode)
 	if err != nil {

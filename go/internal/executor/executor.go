@@ -254,6 +254,10 @@ func (c *client) poll(ctx context.Context, id, action string, limit time.Duratio
 func resultOrError(data map[string]json.RawMessage, id, action string) (json.RawMessage, error) {
 	text, err := requiredString(data, "status")
 	if err != nil {
+		var pe *HttpClientError
+		if errors.As(err, &pe) {
+			pe.ActionId = id // the action exists: only its answer cannot be used
+		}
 		return nil, err
 	}
 	// A status that is not a JSON string reads as Python's str() of it ("5", "None", "['x']"),

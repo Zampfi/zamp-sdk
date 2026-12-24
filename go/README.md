@@ -57,7 +57,7 @@ title. `actionexecutor.LogAction(true)` or `(false)` decides for one call.
 | `ErrMissingConfig` | No base URL or no token. Nothing was sent. |
 | `ErrRequestFailed` | The HTTP request failed: a status that is not 2xx, a network error, or no answer in time. |
 | `ErrInvalidResponse` | The SDK cannot use the answer: not JSON, too large, or without an id or a status it knows. |
-| `ErrActionFailed` | The action ran and ended in failure. |
+| `ErrActionFailed` | The action ran and ended in failure: FAILED, or stopped as CANCELED, TERMINATED or TIMED_OUT. It may have done part of its work. |
 | `ErrActionTimeout` | The SDK stopped waiting for a durable action. It is still running at the platform. |
 
 `errors.As` gives the details:

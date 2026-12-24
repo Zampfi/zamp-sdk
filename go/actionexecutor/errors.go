@@ -19,7 +19,8 @@ var (
 	// ErrInvalidResponse: an answer the SDK cannot use: not JSON, larger than 64 MiB, without an id
 	// or a status, with a status the SDK does not know, or asking for an approval without naming it.
 	ErrInvalidResponse = executor.ErrInvalidResponse
-	// ErrActionFailed: the action ran and ended in failure.
+	// ErrActionFailed: the action ran and ended in failure: FAILED, or stopped as CANCELED, TERMINATED
+	// or TIMED_OUT. It may have done part of its work.
 	ErrActionFailed = executor.ErrActionFailed
 	// ErrActionTimeout: the SDK stopped waiting for a durable action that is still running at the
 	// platform (ActionId names it).

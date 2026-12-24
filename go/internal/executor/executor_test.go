@@ -269,6 +269,17 @@ func TestAnIdThatCannotBePolledIsAnInvalidResponse(t *testing.T) {
 
 // The timeout goes out as Python's total_seconds() writes it, and every request with a body says
 // that the body is JSON.
+// The action exists and its id is known: an answer of a poll that cannot be used still names it.
+func TestAPollAnswerWithoutAStatusNamesTheAction(t *testing.T) {
+	cfg, _ := platform(t, reply{200, running}, reply{200, `{"id":"a1"}`})
+	waits(t)
+	_, err := executor.Execute(context.Background(), executor.Request{Action: "a", Config: cfg})
+	var pe *executor.HttpClientError
+	if !errors.As(err, &pe) || pe.ActionId != "a1" || !errors.Is(err, executor.ErrInvalidResponse) {
+		t.Fatalf("%#v", err)
+	}
+}
+
 func TestTheTimeoutAndTheContentTypeAsPythonSendsThem(t *testing.T) {
 	var bodies, types []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

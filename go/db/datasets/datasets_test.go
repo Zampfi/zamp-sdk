@@ -649,6 +649,12 @@ func TestACommitThatSentNothingCanBeRepeated(t *testing.T) {
 		}
 	}
 	tx.Add(datasets.S("UPDATE t SET a = 1"))
+	// A context that had already ended sends nothing either.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := tx.Commit(gone); !errors.Is(err, context.Canceled) || len(p.Requests()) != 0 {
+		t.Fatalf("with a cancelled context: %v after %d requests", err, len(p.Requests()))
+	}
 	delete(p.Env, zampcontext.EnvAuthToken)
 	if err := tx.Commit(ctx); !errors.Is(err, actionexecutor.ErrMissingConfig) || len(p.Requests()) != 0 {
 		t.Fatalf("without a token: %v after %d requests", err, len(p.Requests()))
