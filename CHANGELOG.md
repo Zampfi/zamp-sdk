@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Breaking for git installs: the Python SDK moved into `python/`.** The package on PyPI is unchanged. An install
+  from git now names the folder: `pip install "zamp-sdk @ git+https://github.com/Zampfi/zamp-sdk.git@<tag>#subdirectory=python"`,
+  or in Poetry `zamp-sdk = {git = "...", rev = "<tag>", subdirectory = "python"}`. Tags before this release keep the
+  old layout and install as before.
 - **Added: a sandbox script stops when a tool call needs approval.** The platform refuses such a call with the new
   action status `APPROVAL_REQUIRED` and a `policy_result_id`. On every route (inline and durable poll) the SDK prints `__ZAMP_SDK_TOOL_APPROVAL__ {"policy_result_id", "action_name"}` and exits with code `43`, like
   `request_user_input`; the platform re-runs the script from the top after approval. `APPROVAL_REQUIRED` without a

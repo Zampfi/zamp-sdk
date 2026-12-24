@@ -17,7 +17,7 @@ repos:
     hooks:
       - id: mypy
         name: mypy
-        entry: poetry run mypy
+        entry: poetry -C python run mypy
         language: system
         types: [python]
         pass_filenames: false

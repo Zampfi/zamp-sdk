@@ -15,6 +15,11 @@ permissions:
 env:
   PYTHON_VERSION: "3.12"
 
+# The Python SDK lives in python/; every shell step runs there.
+defaults:
+  run:
+    working-directory: python
+
 jobs:
   lint:
     name: Lint
@@ -37,7 +42,7 @@ jobs:
         id: cached-poetry-dependencies
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .venv
+          path: python/.venv
           key: venv-${{ runner.os }}-${{ hashFiles('**/poetry.lock') }}
 
       - name: Install dependencies
@@ -70,7 +75,7 @@ jobs:
         id: cached-poetry-dependencies
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .venv
+          path: python/.venv
           key: venv-${{ runner.os }}-${{ hashFiles('**/poetry.lock') }}
 
       - name: Install dependencies
@@ -108,7 +113,7 @@ jobs:
         id: cached-poetry-dependencies
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .venv
+          path: python/.venv
           key: venv-${{ runner.os }}-${{ hashFiles('**/poetry.lock') }}
 
       - name: Install dependencies
@@ -121,8 +126,14 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-report
-          path: coverage.xml
+          path: python/coverage.xml
         if: always()
+
+      # The comment action runs diff-cover from the repository root, where the changed files are
+      # python/zamp_sdk/...; coverage.xml names its source relative to python/, so it is rewritten.
+      - name: Point coverage paths at the repository root
+        run: sed 's#<source>zamp_sdk</source>#<source>python/zamp_sdk</source>#' coverage.xml > ../coverage.xml
+        if: github.event_name == 'pull_request'
 
       - name: Comment coverage results on PR
         uses: ewjoachim/coverage-comment-action@d63a93f1df653fb0ef06be755e5e7ba7ed42b011 # v1

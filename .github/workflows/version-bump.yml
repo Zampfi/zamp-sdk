@@ -5,8 +5,8 @@ on:
     branches:
       - main
     paths:
-      - "zamp_sdk/**"
-      - "pyproject.toml"
+      - "python/zamp_sdk/**"
+      - "python/pyproject.toml"
 
 env:
   ORG: Zampfi
@@ -25,6 +25,10 @@ jobs:
       contents: write
     outputs:
       sha: ${{ steps.tag.outputs.sha }}
+    # The Python SDK lives in python/: poetry reads python/pyproject.toml from there.
+    defaults:
+      run:
+        working-directory: python
 
     steps:
       - name: Mint GitHub App installation token
@@ -103,6 +107,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    defaults:
+      run:
+        working-directory: python
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -114,3 +121,5 @@ jobs:
       - uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
       - run: poetry build
       - uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          packages-dir: python/dist/
