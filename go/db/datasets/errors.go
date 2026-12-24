@@ -12,7 +12,7 @@ import (
 // ErrTxDone is what Commit returns, in an *AgentDbError, for a transaction that was already sent.
 var ErrTxDone = errors.New("the transaction was already sent: start a new one with Transaction")
 
-// AgentDbError is a failed database operation (the Python SDK's AgentDbError).
+// AgentDbError is a failed database operation.
 //
 // Sqlstate and StatementIndex are set when the platform reported them, the common case for a SQL
 // failure. They are empty / -1 for failures that never reached Postgres (an authorization refusal,
@@ -26,7 +26,7 @@ type AgentDbError struct {
 	Err            error // the platform call's error (a *actionexecutor.HttpClientError), when there was one, or ErrTxDone
 }
 
-// Error reads like the Python SDK's: "<message> [sqlstate=XXXXX] [statement N]".
+// Error is "<message> [sqlstate=XXXXX] [statement N]": a bracket is there when its value is known.
 func (e *AgentDbError) Error() string {
 	var b strings.Builder
 	b.WriteString(e.Message)

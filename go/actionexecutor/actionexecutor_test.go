@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/executor"
 	"github.com/Zampfi/zamp-sdk/go/v2/logging"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 	"github.com/Zampfi/zamp-sdk/go/v2/ztest"
@@ -146,7 +146,7 @@ func TestAFailedCallMatchesTheErrorOfItsStage(t *testing.T) {
 				return *c.reply
 			})
 			if c.reply == nil {
-				defer core.SetRequestTimeout(func(time.Duration) time.Duration { return 50 * time.Millisecond })()
+				defer executor.SetRequestTimeout(func(time.Duration) time.Duration { return 50 * time.Millisecond })()
 			}
 			for key, value := range c.env {
 				p.Env[key] = value
@@ -329,7 +329,7 @@ func TestRetryPolicyAndDurations(t *testing.T) {
 		364 * 24 * time.Hour: "P364D", 365 * 24 * time.Hour: "P1Y", 533 * 24 * time.Hour: "P1Y168D",
 		800*24*time.Hour + 5*time.Second: "P2Y70DT5S", -(24*time.Hour - 5*time.Second): "-PT23H59M55S"}
 	for d, want := range cases {
-		if got := core.ISODuration(d); got != want {
+		if got := executor.ISODuration(d); got != want {
 			t.Errorf("%v: %s want %s", d, got, want)
 		}
 	}

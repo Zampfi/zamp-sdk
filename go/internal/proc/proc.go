@@ -1,6 +1,6 @@
 // Package proc is the process the SDK runs in: where it prints, how it exits and whose home it
-// has. The Python SDK prints its marker lines to stdout, its last words to stderr, and calls
-// sys.exit; tests replace these to observe all three.
+// has. Marker lines go to stdout and the SDK's last words to stderr; tests replace both, and the
+// exit, to observe them.
 package proc
 
 import (
@@ -18,7 +18,7 @@ var (
 	exit             = os.Exit
 )
 
-// Println writes one line to stdout (Python: print(line, flush=True)).
+// Println writes one line to stdout.
 func Println(line string) {
 	mu.Lock()
 	w := stdout
@@ -26,7 +26,7 @@ func Println(line string) {
 	fmt.Fprintln(w, line)
 }
 
-// Eprintln writes one line to stderr (Python: print(line, file=sys.stderr)).
+// Eprintln writes one line to stderr.
 func Eprintln(line string) {
 	mu.Lock()
 	w := stderr
@@ -34,7 +34,7 @@ func Eprintln(line string) {
 	fmt.Fprintln(w, line)
 }
 
-// Exit ends the process with code (Python: sys.exit(code)).
+// Exit ends the process with code.
 func Exit(code int) {
 	mu.Lock()
 	f := exit
@@ -55,13 +55,13 @@ func Replace(out, errOut io.Writer, exitFn func(int)) (restore func()) {
 	}
 }
 
-// HomeDir is the user's home folder: HOME, else the password database, as Python's Path.home() finds
-// it (os.UserHomeDir stops at HOME). HOME set to nothing counts as not set; Python reads it as "/".
+// HomeDir is the user's home folder: HOME, else the password database (os.UserHomeDir stops at
+// HOME). HOME set to nothing counts as not set.
 func HomeDir() (string, error) {
 	if home := os.Getenv("HOME"); home != "" {
 		return home, nil
 	}
-	u, err := user.Current()
+	u, err := user.Current() // as Python's Path.home() does, so both SDKs find the same checkpoint file
 	if err != nil {
 		return "", fmt.Errorf("finding the home folder: %w", err)
 	}

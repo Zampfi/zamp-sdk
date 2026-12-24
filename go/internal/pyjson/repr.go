@@ -8,8 +8,8 @@ import (
 	"unicode"
 )
 
-// Str is Python's str() of a JSON value as json.loads would have read it: a string as itself,
-// null as None, true as True, a number as int or float repr, a list or dict as its repr.
+// Str is a JSON value as the text an error message or a log block shows: a string as itself, null as
+// None, true as True, a number as Number writes it, a list or an object as ['a', 1, {'k': None}].
 func Str(raw json.RawMessage) string {
 	v, ok := decode(raw)
 	if !ok {
@@ -21,8 +21,8 @@ func Str(raw json.RawMessage) string {
 	return repr(v)
 }
 
-// Display is a JSON value as text for a person to read: an object or a list is Python's
-// json.dumps(v, indent=2), anything else its str().
+// Display is a JSON value as text for a person to read: an object or a list as JSON indented by two
+// spaces, anything else as Str gives it.
 func Display(raw json.RawMessage) string {
 	switch v, _ := decode(raw); v.(type) {
 	case []any, *ordered:
@@ -115,7 +115,8 @@ func repr(v any) string {
 	return fmt.Sprint(v)
 }
 
-// ReprString is Python's repr() of a str.
+// ReprString is s in quotes, with what cannot be printed escaped. The quotes are single, or double
+// when s has a single quote in it and no double one.
 func ReprString(s string) string {
 	quote := byte('\'')
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
@@ -168,7 +169,7 @@ func Keys(raw json.RawMessage) []string {
 	return nil
 }
 
-// Truthy is Python's bool() of a JSON value.
+// Truthy says whether a JSON value holds something: null, false, 0, "", [] and {} do not.
 func Truthy(raw json.RawMessage) bool {
 	v, _ := decode(raw)
 	return TruthyValue(v)

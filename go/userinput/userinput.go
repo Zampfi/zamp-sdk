@@ -1,5 +1,4 @@
-// Package userinput asks a person one or more questions and carries on with the answer: the Go
-// counterpart of the Python SDK's zamp_sdk.user_input.
+// Package userinput asks a person one or more questions and carries on with the answer.
 //
 // A program cannot sit idle for a person, so asking ends it: RequestUserInput registers the
 // questions, prints a marker line and exits with code 42. Once the person answers, the platform
@@ -26,7 +25,7 @@
 //
 // The re-run starts from the top, so what the program did before asking has to be saved (package
 // checkpoint) or be harmless to do twice. The program ends at the question: its deferred calls do
-// not run (Python's finally blocks do).
+// not run.
 //
 // RequestUserInputForPhase is the form for a phase of a workflow, which ends itself instead of
 // exiting.
@@ -38,9 +37,10 @@ import (
 	"strings"
 
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/constants"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/executor"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/proc"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 )
 
@@ -55,7 +55,7 @@ type InputOption struct {
 	Description string `json:"description,omitempty"`
 }
 
-// The options are the Python SDK's keyword arguments; an option's type says which functions take it.
+// An option's type says which functions take it.
 type (
 	// QuestionOption is an option of TextInput, SelectOne and MultipleChoice.
 	QuestionOption func(*question) error
@@ -123,7 +123,8 @@ func postActionOf(opts []RequestOption) PostAction {
 
 // RequestUserInput asks the questions and ends the program: it does not return. Its post-action is
 // a ResumeScript; without one, the platform runs the program again as it was started, with the
-// answer after its last argument. A RunWorkflow is refused, as Python refuses it in a script.
+// answer after its last argument. A RunWorkflow is refused: it starts a workflow's phase, and would
+// not run this program again.
 //
 // If the questions cannot be registered, the reason goes to stderr and the exit code is 1: an error
 // returned here could be passed over, and the program would go on without the answer.
@@ -134,7 +135,7 @@ func RequestUserInput(ctx context.Context, requests []Request, opts ...RequestOp
 	}
 	if err := registerForScript(ctx, requests, postActionOf(opts), runID); err != nil {
 		proc.Eprintln("request_user_input failed: " + err.Error())
-		proc.Exit(wire.UserInputFailedExitCode)
+		proc.Exit(constants.UserInputFailedExitCode)
 		return // only when a test replaced the exit
 	}
 	marker, _ := pyjson.Dumps(struct {
@@ -142,9 +143,9 @@ func RequestUserInput(ctx context.Context, requests []Request, opts ...RequestOp
 		RunId        *string `json:"run_id"`
 		RequestId    string  `json:"request_id"`
 		NumQuestions int     `json:"num_questions"`
-	}{true, runID, wire.NewID(), len(requests)})
-	proc.Println(wire.UserInputMarker + " " + marker)
-	proc.Exit(wire.UserInputExitCode)
+	}{true, runID, executor.NewID(), len(requests)})
+	proc.Println(constants.UserInputMarker + " " + marker)
+	proc.Exit(constants.UserInputExitCode)
 }
 
 func registerForScript(ctx context.Context, requests []Request, action PostAction, runID *string) error {
@@ -170,9 +171,7 @@ func registerForScript(ctx context.Context, requests []Request, action PostActio
 // start with the answer, which reads it with UserInputFrom. An error means that nothing was
 // registered: fail the phase, or nothing would ever start the next one.
 //
-// It is Python's request_user_input on an ActionsHub host. Python tells the two forms apart by the
-// host; Go runs on the API host only, so the second form has a name of its own. Its caller is Go code
-// that runs a workflow's phases; the platform has no host for Go phases yet.
+// Its caller is Go code that runs a workflow's phases; the platform has no host for Go phases yet.
 func RequestUserInputForPhase(ctx context.Context, requests []Request, opts ...RequestOption) error {
 	const builder = "run_workflow(...)"
 	action := postActionOf(opts)
@@ -198,5 +197,5 @@ func register(ctx context.Context, requests []Request, action PostAction, summar
 		Requests   []Request  `json:"requests"`
 		PostAction PostAction `json:"post_action"`
 	}{append([]Request{}, requests...), action}
-	return actionexecutor.Execute(ctx, wire.RequestUserInputAction, params, nil, actionexecutor.Summary(summary))
+	return actionexecutor.Execute(ctx, constants.RequestUserInputAction, params, nil, actionexecutor.Summary(summary))
 }

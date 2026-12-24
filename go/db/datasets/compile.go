@@ -10,12 +10,95 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
+	sq "github.com/Masterminds/squirrel"
 )
 
-// toWire renders the values JSON has no syntax for as the text Postgres's input functions parse
-// (the Python SDK's _to_wire): the statement's placeholder cast (e.g. CAST($1 AS timestamptz))
-// gives the type.
+// Statement is what Execute, Tx.Add and Stream run: a squirrel statement, or SQL text from S. A
+// squirrel statement is written with squirrel's own "?" and is sent with Postgres placeholders ($1,
+// $2).
+type Statement interface {
+	ToSql() (string, []any, error)
+}
+
+// Stmt is a statement as SQL text with its positional arguments ($1 = Args[0]), for what squirrel
+// has no builder for.
+type Stmt struct {
+	SQL  string
+	Args []any
+}
+
+// S makes a statement of SQL text and its arguments, $1 being the first. It is for what squirrel has
+// no builder for, such as WITH and UNION:
+//
+//	rows, err := datasets.Execute(ctx, datasets.S(`SELECT id FROM a UNION SELECT id FROM b WHERE n > $1`, 5))
+func S(sql string, args ...any) Stmt { return Stmt{SQL: sql, Args: args} }
+
+// ToSql makes a Stmt a Statement: its text and arguments as they are.
+func (st Stmt) ToSql() (string, []any, error) { return st.SQL, st.Args, nil }
+
+var squirrelPackage = reflect.TypeOf(sq.Eq{}).PkgPath()
+
+// render gives a statement's SQL text and arguments. A squirrel statement gets Postgres
+// placeholders here, on the outermost statement, so the numbers stay right with subqueries inside
+// (squirrel's default "?" is not Postgres). Anything else is taken as it is.
+func render(st Statement) (Stmt, error) {
+	// A pointer to a statement is the statement (&q for a squirrel q), and a nil one is none.
+	if rv := reflect.ValueOf(st); rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			st = nil
+		} else if pointee, ok := rv.Elem().Interface().(Statement); ok {
+			st = pointee
+		}
+	}
+	isExpression := false // a squirrel value that takes no placeholder setting, such as sq.Expr
+	switch q := st.(type) {
+	case nil:
+		return Stmt{}, &AgentDbError{Message: "no statement was given", StatementIndex: -1}
+	case sq.SelectBuilder:
+		st = q.PlaceholderFormat(sq.Dollar)
+	case sq.InsertBuilder:
+		st = q.PlaceholderFormat(sq.Dollar)
+	case sq.UpdateBuilder:
+		st = q.PlaceholderFormat(sq.Dollar)
+	case sq.DeleteBuilder:
+		st = q.PlaceholderFormat(sq.Dollar)
+	default:
+		isExpression = reflect.TypeOf(st).PkgPath() == squirrelPackage
+	}
+	sql, args, err := st.ToSql()
+	if err == nil && isExpression {
+		sql, err = sq.Dollar.ReplacePlaceholders(sql)
+	}
+	if err != nil {
+		return Stmt{}, &AgentDbError{Message: "the statement could not be built: " + err.Error(), StatementIndex: -1, Err: err}
+	}
+	return Stmt{SQL: sql, Args: args}, nil
+}
+
+type wireStmt struct {
+	SQL          string `json:"sql"`
+	Args         []any  `json:"args,omitempty"`
+	ExpectedRows *int   `json:"expected_rows,omitempty"`
+}
+
+func toWireStmt(st Statement, expectedRows *int) (wireStmt, error) {
+	text, err := render(st)
+	if err != nil {
+		return wireStmt{}, err
+	}
+	ws := wireStmt{SQL: text.SQL, ExpectedRows: expectedRows}
+	for i, arg := range text.Args {
+		w, err := toWire(arg)
+		if err != nil {
+			return ws, &AgentDbError{Message: fmt.Sprintf("argument $%d %s", i+1, err), StatementIndex: -1}
+		}
+		ws.Args = append(ws.Args, w)
+	}
+	return ws, nil
+}
+
+// toWire renders the values JSON has no syntax for as the text Postgres's input functions parse: the
+// statement's placeholder cast (e.g. CAST($1 AS timestamptz)) gives the type.
 //
 //   - time.Time      -> ISO 8601 with a numeric offset ("2026-11-20T18:06:12.123456+00:00")
 //   - time.Duration  -> an interval ("0 days 90 seconds 0 microseconds")
@@ -23,11 +106,11 @@ import (
 //
 // A pointer to one of these (nil is NULL) and a named byte-slice type travel the same way, and a
 // value with a database/sql Value method travels as that value.
-// Everything else travels as its JSON value. Pass jsonb values as a JSON string (what
-// SQLAlchemy's JSON bind processor sends), e.g. string(json.Marshal(v)).
+// Everything else travels as its JSON value. Pass jsonb values as a JSON string, e.g.
+// string(json.Marshal(v)).
 //
 // Inside a list, a map or a struct, bytes and durations have no wire form: JSON would carry base64
-// and nanoseconds, which Postgres reads as other values. That is an error, as it is in Python.
+// and nanoseconds, which Postgres reads as other values. That is an error.
 func toWire(v any) (any, error) {
 	switch x := v.(type) {
 	case nil:
@@ -189,15 +272,4 @@ func interval(d time.Duration) string {
 		days, rest = days-1, rest+day
 	}
 	return fmt.Sprintf("%d days %d seconds %d microseconds", days, rest/1_000_000, rest%1_000_000)
-}
-
-// DecodeRows decodes rows into dst (a pointer to a slice of structs, or anything
-// encoding/json accepts) through JSON, so struct tags name the columns. A number in an untyped
-// field stays a json.Number, as in a Row: no digit is lost.
-func DecodeRows(rows []Row, dst any) error {
-	data, err := json.Marshal(rows)
-	if err != nil {
-		return err
-	}
-	return pyjson.Unmarshal(data, dst)
 }

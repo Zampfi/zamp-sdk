@@ -7,12 +7,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/constants"
 )
 
 // AwaitingUserInput is what a workflow phase returns after RequestUserInputForPhase: it is halted,
 // not finished.
-var AwaitingUserInput = map[string]any{wire.AwaitingUserInputKey: true}
+var AwaitingUserInput = map[string]any{constants.AwaitingUserInputKey: true}
 
 // PostAction is what the platform starts once the person answers: ResumeScript or RunWorkflow
 // builds one.
@@ -70,7 +70,7 @@ func WorkflowParams(params map[string]any) WorkflowOption {
 // The command starts with this program's executable, which must still be there: "go run" deletes its
 // own when the program ends, so under it give Command("go", "run", ".", ...).
 func ResumeScript(flags []string, opts ...ResumeOption) PostAction {
-	script := resumeScript{Type: wire.PostActionResumeScript}
+	script := resumeScript{Type: constants.PostActionResumeScript}
 	for _, opt := range opts {
 		opt(&script)
 	}
@@ -91,7 +91,7 @@ func ResumeScript(flags []string, opts ...ResumeOption) PostAction {
 // was run from, as a fresh run. What the phase needs from this one has to be saved, and pointed at
 // from the WorkflowParams option.
 func RunWorkflow(workflowName, codeDirectoryPath string, opts ...WorkflowOption) PostAction {
-	next := runWorkflow{Type: wire.PostActionRunCodeExecutorWorkflow, CodeDirectoryPath: codeDirectoryPath,
+	next := runWorkflow{Type: constants.PostActionRunCodeExecutorWorkflow, CodeDirectoryPath: codeDirectoryPath,
 		WorkflowName: workflowName, WorkflowParams: map[string]any{}}
 	for _, opt := range opts {
 		opt(&next)

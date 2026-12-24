@@ -43,8 +43,7 @@ func parseLevel(value LogLevel) (LogLevel, error) {
 
 // LoggingConfig is the logging rules of one run. Level and Enabled are for the lines the program
 // emits, AutoActionLogs for the blocks the SDK shows for its action calls: silencing one never
-// silences the other. Start from NewLoggingConfig: the zero value is not Python's default, it
-// shows nothing.
+// silences the other. Start from NewLoggingConfig: the zero value shows nothing.
 type LoggingConfig struct {
 	Level          LogLevel `json:"level"`
 	Enabled        bool     `json:"enabled"`

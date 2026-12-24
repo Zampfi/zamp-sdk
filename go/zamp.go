@@ -1,18 +1,15 @@
-// Package zamp is the Go SDK for the Zamp platform. Each package is the counterpart of one Python
-// SDK module and behaves the same on the wire (one conformance suite runs against both):
+// Package zamp is the Go SDK for the Zamp platform. It holds the SDK's version; the work is done by
+// the packages under it:
 //
-//   - actionexecutor: run platform actions (the Python ActionExecutor)
-//   - db/datasets: the agent-managed database
+//   - actionexecutor: run platform actions
+//   - db/datasets: query and change the agent-managed database
 //   - logging: lines and tool blocks in the agent's live message
 //   - userinput: ask a person and carry on with the answer
 //   - checkpoint: skip the steps that ran already when a program is run again
 //   - zampcontext: the run environment (channel, branch, eval trial, mock case)
-//   - ztest: a stub platform for tests (Go only)
+//   - ztest: a stub platform for tests
 //
-// The Python SDK's other modules (mocks, evals) are Python only until Go code needs one; PARITY.md
-// lists them.
-//
-// Both SDKs share one version number: Go module tags are go/vX.Y.Z, Python releases X.Y.Z.
+// Version vX.Y.Z of the module is the repository's tag go/vX.Y.Z.
 package zamp
 
 import "runtime/debug"

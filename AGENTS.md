@@ -42,12 +42,15 @@ behaviour is the reference, and Go copies its quirks rather than fixing them, un
 cd python && poetry install --with dev
 poetry run ruff check . && poetry run ruff format --check . && poetry run mypy zamp_sdk && poetry run pytest
 cd ..
-# Go SDK (unit tests, the spec test, and the Go conformance runner)
-cd go && test -z "$(gofmt -l .)" && go vet ./... && go test ./... -count=1 && cd ..
+# Go SDK (the linters, then the unit tests, the spec test and the Go conformance runner; statement coverage is at
+# least 80%, as in Python)
+cd go && test -z "$(gofmt -l .)" && go vet ./... && go run honnef.co/go/tools/cmd/staticcheck@v0.5.1 ./...
+go test ./... -count=1 -coverpkg=./... -coverprofile=/tmp/go-coverage.out && go tool cover -func=/tmp/go-coverage.out | tail -1
+cd ..
 # Conformance on the Python SDK, and the parity table
 (cd python && poetry run python conformance/conformance_test.py)
 python3 tools/parity_check.py
-# Repository hooks
+# Repository hooks (for Go: gofmt and go vet, so Go has to be installed)
 (cd python && poetry run pre-commit run --all-files)
 ```
 

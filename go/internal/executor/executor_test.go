@@ -1,4 +1,4 @@
-package core_test
+package executor_test
 
 import (
 	"context"
@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/constants"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/executor"
 )
 
 type reply struct {
@@ -28,7 +29,7 @@ const (
 )
 
 // platform answers with replies in order (the last one repeats) and records "METHOD path".
-func platform(t *testing.T, replies ...reply) (core.SdkConfig, func() []string) {
+func platform(t *testing.T, replies ...reply) (executor.SdkConfig, func() []string) {
 	var mu sync.Mutex
 	var seen []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +41,7 @@ func platform(t *testing.T, replies ...reply) (core.SdkConfig, func() []string) 
 		_, _ = io.WriteString(w, rp.body)
 	}))
 	t.Cleanup(srv.Close)
-	return core.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}, func() []string {
+	return executor.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}, func() []string {
 		mu.Lock()
 		defer mu.Unlock()
 		return append([]string(nil), seen...)
@@ -50,7 +51,7 @@ func platform(t *testing.T, replies ...reply) (core.SdkConfig, func() []string) 
 // waits records the SDK's waits between requests instead of sleeping them.
 func waits(t *testing.T) *[]time.Duration {
 	var slept []time.Duration
-	t.Cleanup(core.SetSleep(func(ctx context.Context, d time.Duration) error {
+	t.Cleanup(executor.SetSleep(func(ctx context.Context, d time.Duration) error {
 		slept = append(slept, d)
 		return ctx.Err()
 	}))
@@ -78,7 +79,7 @@ func TestPollBacksOffTo30Seconds(t *testing.T) {
 	replies := append([]reply{{200, running}, {200, running}, {200, running}, {503, `{"message":"busy"}`}}, repeat(reply{200, running}, 13)...)
 	cfg, seen := platform(t, append(replies, reply{200, done})...)
 	slept := waits(t)
-	got, err := core.Execute(context.Background(), core.Request{Action: "x", Config: cfg})
+	got, err := executor.Execute(context.Background(), executor.Request{Action: "x", Config: cfg})
 	if err != nil || string(got) != `{"ok":true}` {
 		t.Fatalf("%s %v", got, err)
 	}
@@ -99,7 +100,7 @@ func TestPollBacksOffTo30Seconds(t *testing.T) {
 func TestPostRetriesA5xxWithBackoffAndNothingElse(t *testing.T) {
 	cfg, seen := platform(t, append(repeat(reply{503, `{"message":"busy"}`}, 7), reply{200, running}, reply{200, done})...)
 	slept := waits(t)
-	if _, err := core.Execute(context.Background(), core.Request{Action: "x", Config: cfg}); err != nil {
+	if _, err := executor.Execute(context.Background(), executor.Request{Action: "x", Config: cfg}); err != nil {
 		t.Fatal(err)
 	}
 	if want := []float64{1, 2, 4, 8, 16, 30, 30, 0.1}; !reflect.DeepEqual(seconds(*slept), want) {
@@ -110,15 +111,15 @@ func TestPostRetriesA5xxWithBackoffAndNothingElse(t *testing.T) {
 	}
 
 	// A 4xx is final, and an INLINE call is never sent twice: a failed one may already have run.
-	for name, req := range map[string]core.Request{"a 4xx": {Action: "x"}, "INLINE": {Action: "x", Mode: core.ExecutionModeInline}} {
+	for name, req := range map[string]executor.Request{"a 4xx": {Action: "x"}, "INLINE": {Action: "x", Mode: executor.ExecutionModeInline}} {
 		status := 503
 		if name == "a 4xx" {
 			status = 422
 		}
 		cfg, seen := platform(t, reply{status, `{"message":"no"}`})
 		req.Config = cfg
-		var pe *core.HttpClientError
-		if _, err := core.Execute(context.Background(), req); !errors.As(err, &pe) || pe.StatusCode != status || len(seen()) != 1 {
+		var pe *executor.HttpClientError
+		if _, err := executor.Execute(context.Background(), req); !errors.As(err, &pe) || pe.StatusCode != status || len(seen()) != 1 {
 			t.Fatalf("%s: %v after %v", name, err, seen())
 		}
 	}
@@ -126,21 +127,21 @@ func TestPostRetriesA5xxWithBackoffAndNothingElse(t *testing.T) {
 
 func TestTheTimeOneRequestMayTake(t *testing.T) {
 	var asked []time.Duration
-	t.Cleanup(core.SetRequestTimeout(func(d time.Duration) time.Duration { asked = append(asked, d); return d }))
+	t.Cleanup(executor.SetRequestTimeout(func(d time.Duration) time.Duration { asked = append(asked, d); return d }))
 	waits(t)
 	for _, c := range []struct {
-		req  core.Request
+		req  executor.Request
 		want []time.Duration
 	}{
-		{core.Request{}, []time.Duration{30 * time.Second, 30 * time.Second}}, // DURABLE: the POST, then one poll
-		{core.Request{Mode: core.ExecutionModeInline}, []time.Duration{70 * time.Second}},
-		{core.Request{Mode: core.ExecutionModeInline, StartToClose: 90 * time.Second}, []time.Duration{100 * time.Second}},
-		{core.Request{Mode: core.ExecutionModeInline, StartToClose: 1500 * time.Millisecond}, []time.Duration{12 * time.Second}},
+		{executor.Request{}, []time.Duration{30 * time.Second, 30 * time.Second}}, // DURABLE: the POST, then one poll
+		{executor.Request{Mode: executor.ExecutionModeInline}, []time.Duration{70 * time.Second}},
+		{executor.Request{Mode: executor.ExecutionModeInline, StartToClose: 90 * time.Second}, []time.Duration{100 * time.Second}},
+		{executor.Request{Mode: executor.ExecutionModeInline, StartToClose: 1500 * time.Millisecond}, []time.Duration{12 * time.Second}},
 	} {
 		asked = nil
 		c.req.Action = "x"
 		c.req.Config, _ = platform(t, reply{200, done})
-		if _, err := core.Execute(context.Background(), c.req); err != nil || !reflect.DeepEqual(asked, c.want) {
+		if _, err := executor.Execute(context.Background(), c.req); err != nil || !reflect.DeepEqual(asked, c.want) {
 			t.Fatalf("%+v: asked %v, want %v (%v)", c.req, asked, c.want, err)
 		}
 	}
@@ -158,16 +159,16 @@ func TestThePollWindowIsAnHourOrTheStartToCloseTimeout(t *testing.T) {
 	} {
 		cfg, _ := platform(t, reply{200, running})
 		slept := waits(t)
-		_, err := core.Execute(context.Background(), core.Request{Action: "x", Config: cfg, StartToClose: c.startToClose})
-		var pe *core.HttpClientError
-		if !errors.As(err, &pe) || pe.Kind != core.KindTimeoutError || pe.ActionId != "a1" || err.Error() != c.text {
+		_, err := executor.Execute(context.Background(), executor.Request{Action: "x", Config: cfg, StartToClose: c.startToClose})
+		var pe *executor.HttpClientError
+		if !errors.As(err, &pe) || pe.Kind != executor.KindTimeoutError || pe.ActionId != "a1" || err.Error() != c.text {
 			t.Fatalf("start-to-close %v: %#v", c.startToClose, err)
 		}
 		var total time.Duration
 		for _, d := range *slept {
 			total += d
 		}
-		if total < c.window || total >= c.window+core.PollMaxInterval {
+		if total < c.window || total >= c.window+constants.PollMaxInterval {
 			t.Fatalf("start-to-close %v: polled for %v, want %v", c.startToClose, total, c.window)
 		}
 	}
@@ -177,16 +178,16 @@ func TestThePollWindowIsAnHourOrTheStartToCloseTimeout(t *testing.T) {
 func TestStoppingWhileWaitingNamesTheAction(t *testing.T) {
 	cfg, _ := platform(t, reply{200, running})
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(core.SetSleep(func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() }))
-	_, err := core.Execute(ctx, core.Request{Action: "x", Config: cfg})
+	t.Cleanup(executor.SetSleep(func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() }))
+	_, err := executor.Execute(ctx, executor.Request{Action: "x", Config: cfg})
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "action a1") {
 		t.Fatalf("got %v", err)
 	}
 
 	cfg, _ = platform(t, reply{503, `{"message":"busy"}`})
 	ctx, cancel = context.WithCancel(context.Background())
-	t.Cleanup(core.SetSleep(func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() }))
-	_, err = core.Execute(ctx, core.Request{Action: "x", Config: cfg})
+	t.Cleanup(executor.SetSleep(func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() }))
+	_, err = executor.Execute(ctx, executor.Request{Action: "x", Config: cfg})
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "HTTP 503") {
 		t.Fatalf("got %v", err)
 	}
@@ -214,8 +215,8 @@ func TestARedirectToAnotherOriginGetsNoToken(t *testing.T) {
 		}
 	}))
 	t.Cleanup(first.Close)
-	inline := core.Request{Action: "x", Mode: core.ExecutionModeInline, Config: core.SdkConfig{BaseUrl: first.URL, AuthToken: "secret"}}
-	if _, err := core.Execute(context.Background(), inline); err != nil {
+	inline := executor.Request{Action: "x", Mode: executor.ExecutionModeInline, Config: executor.SdkConfig{BaseUrl: first.URL, AuthToken: "secret"}}
+	if _, err := executor.Execute(context.Background(), inline); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"first:Bearer secret", "other:"}; !reflect.DeepEqual(seenAuth, want) {
@@ -223,7 +224,7 @@ func TestARedirectToAnotherOriginGetsNoToken(t *testing.T) {
 	}
 	seenAuth = nil
 	inline.Config.BaseUrl = first.URL + "/same"
-	if _, err := core.Execute(context.Background(), inline); err != nil {
+	if _, err := executor.Execute(context.Background(), inline); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"first:Bearer secret", "first:Bearer secret"}; !reflect.DeepEqual(seenAuth, want) {
@@ -248,8 +249,8 @@ func TestA5xxCutMidBodyIsNotRetried(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	waits(t)
-	_, err := core.Execute(context.Background(), core.Request{Action: "x", Config: core.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}})
-	var pe *core.HttpClientError
+	_, err := executor.Execute(context.Background(), executor.Request{Action: "x", Config: executor.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}})
+	var pe *executor.HttpClientError
 	if !errors.As(err, &pe) || pe.StatusCode != 0 || !strings.HasPrefix(err.Error(), "Network error: ") || requests != 1 {
 		t.Fatalf("got %v (status %d) after %d requests", err, pe.StatusCode, requests)
 	}
@@ -260,8 +261,8 @@ func TestA5xxCutMidBodyIsNotRetried(t *testing.T) {
 func TestAnIdThatCannotBePolledIsAnInvalidResponse(t *testing.T) {
 	cfg, seen := platform(t, reply{200, `{"id":"%zz","status":"RUNNING"}`})
 	waits(t)
-	_, err := core.Execute(context.Background(), core.Request{Action: "x", Config: cfg})
-	if !errors.Is(err, core.ErrInvalidResponse) || errors.Is(err, core.ErrValidation) || len(seen()) != 1 {
+	_, err := executor.Execute(context.Background(), executor.Request{Action: "x", Config: cfg})
+	if !errors.Is(err, executor.ErrInvalidResponse) || errors.Is(err, executor.ErrValidation) || len(seen()) != 1 {
 		t.Fatalf("got %v after %v", err, seen())
 	}
 }
@@ -277,9 +278,9 @@ func TestTheTimeoutAndTheContentTypeAsPythonSendsThem(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	waits(t)
-	cfg := core.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}
+	cfg := executor.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}
 	for _, d := range []time.Duration{1118 * time.Millisecond, 90 * time.Second, 2500 * time.Microsecond} {
-		if _, err := core.Execute(context.Background(), core.Request{Action: "x", Config: cfg, StartToClose: d, Mode: core.ExecutionModeInline}); err != nil {
+		if _, err := executor.Execute(context.Background(), executor.Request{Action: "x", Config: cfg, StartToClose: d, Mode: executor.ExecutionModeInline}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -289,7 +290,7 @@ func TestTheTimeoutAndTheContentTypeAsPythonSendsThem(t *testing.T) {
 		}
 	}
 	bodies, types = nil, nil
-	if _, err := core.Execute(context.Background(), core.Request{Action: "x", Config: core.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}}); err != nil {
+	if _, err := executor.Execute(context.Background(), executor.Request{Action: "x", Config: executor.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}}); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"POST application/json", "GET "}; !reflect.DeepEqual(types, want) {
@@ -309,8 +310,8 @@ func TestABodyThatComesTooLateIsATimeout(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	defer close(release)
-	t.Cleanup(core.SetRequestTimeout(func(time.Duration) time.Duration { return 50 * time.Millisecond }))
-	_, err := core.Execute(context.Background(), core.Request{Action: "x", Mode: core.ExecutionModeInline, Config: core.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}})
+	t.Cleanup(executor.SetRequestTimeout(func(time.Duration) time.Duration { return 50 * time.Millisecond }))
+	_, err := executor.Execute(context.Background(), executor.Request{Action: "x", Mode: executor.ExecutionModeInline, Config: executor.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}})
 	if err == nil || err.Error() != "Request timed out: " {
 		t.Fatalf("got %v", err)
 	}
@@ -334,7 +335,7 @@ func TestTheCallersStopIsAlwaysTheContextsError(t *testing.T) {
 	t.Cleanup(srv.Close)
 	defer close(release)
 	waits(t)
-	cfg := core.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}
+	cfg := executor.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}
 	for _, c := range []struct {
 		method, mode, text string
 	}{
@@ -345,8 +346,8 @@ func TestTheCallersStopIsAlwaysTheContextsError(t *testing.T) {
 		var ctx context.Context
 		ctx, cancel = context.WithCancel(context.Background())
 		stopOn = c.method
-		_, err := core.Execute(ctx, core.Request{Action: "x", Config: cfg, Mode: core.ExecutionMode(c.mode)})
-		var pe *core.HttpClientError
+		_, err := executor.Execute(ctx, executor.Request{Action: "x", Config: cfg, Mode: executor.ExecutionMode(c.mode)})
+		var pe *executor.HttpClientError
 		if errors.As(err, &pe) || !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), c.text) {
 			t.Errorf("%s %s: got %#v (%v), want the context's error with %q", c.method, c.mode, err, err, c.text)
 		}
@@ -356,8 +357,8 @@ func TestTheCallersStopIsAlwaysTheContextsError(t *testing.T) {
 	cancel = func() {}
 	ctx, stop := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer stop()
-	_, err := core.Execute(ctx, core.Request{Action: "x", Config: cfg, Mode: core.ExecutionModeInline})
-	var pe *core.HttpClientError
+	_, err := executor.Execute(ctx, executor.Request{Action: "x", Config: cfg, Mode: executor.ExecutionModeInline})
+	var pe *executor.HttpClientError
 	if errors.As(err, &pe) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("the caller's deadline: got %#v", err)
 	}
@@ -377,7 +378,7 @@ func TestAKeptConnectionIsUsedAgainOnlyWithinASecond(t *testing.T) {
 	t.Cleanup(srv.Close)
 	call := func() {
 		t.Helper()
-		if _, err := core.Execute(context.Background(), core.Request{Action: "x", Mode: core.ExecutionModeInline, Config: core.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}}); err != nil {
+		if _, err := executor.Execute(context.Background(), executor.Request{Action: "x", Mode: executor.ExecutionModeInline, Config: executor.SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}}); err != nil {
 			t.Fatal(err)
 		}
 	}

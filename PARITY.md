@@ -7,8 +7,8 @@ What each SDK has. The matrix is the short view; the names under it are what CI 
 - `N/A` it does not belong in that language. The reason is in the names table.
 
 A module in both languages changes in both in the same pull request. A Go name is Python's name in Go's
-spelling (the rule is in `AGENTS.md`). How each Go form differs from Python's is in the package docs; the
-differences a caller can meet are listed in `go/README.md`.
+spelling (the rule is in `AGENTS.md`). The differences a caller can meet are listed at the end, under
+[Where Go differs from Python](#where-go-differs-from-python).
 
 ## Feature matrix
 
@@ -188,3 +188,86 @@ is the `-` of the matrix; any other reason is its `N/A`.
 | Temporal workflow and activity base classes | `BaseActivity`, `BaseWorkflow`, `workflows.BaseActivity`, `workflows.BaseWorkflow` | | Python only: they run inside the platform's Python workers |
 | The SDK's own logger | `logger.get_logger` | | Python only: a structlog factory; Go's logging, userinput and checkpoint write to log/slog's default logger, with the same sdk_version on each line |
 | A stub platform for tests | | `ztest.New`, `ztest.Start`, `ztest.Platform.Close`, `ztest.Platform`, `ztest.Handler`, `ztest.Request`, `ztest.Reply`, `ztest.OK`, `ztest.Failed`, `ztest.HTTPError`, `ztest.Token`, `ztest.CaptureExit`, `ztest.Exit` | Go only: Python tests patch ActionExecutor.execute with unittest.mock |
+
+## Where Go differs from Python
+
+The wire is the same, and so is the file of a checkpoint. A call is written like this in each:
+
+| Python | Go |
+|---|---|
+| `from zamp_sdk.db import datasets` | `import "github.com/Zampfi/zamp-sdk/go/v2/db/datasets"` |
+| `ActionExecutor.execute(...)` | `actionexecutor.Execute(...)` |
+| `ExecutionMode.INLINE` | `actionexecutor.ExecutionModeInline` |
+| `execute(..., max_result_rows=5)` | `datasets.Execute(..., datasets.MaxResultRows(5))` |
+| `from zamp_sdk import user_input` | `import "github.com/Zampfi/zamp-sdk/go/v2/userinput"` |
+| `Checkpoint(key="k")` | `checkpoint.NewCheckpoint(ctx, checkpoint.Key("k"))` |
+
+`zamp_sdk.context` is `zampcontext`, so that it does not clash with Go's own `context`.
+
+These are the differences a caller can meet.
+
+Action calls:
+
+- `nil` params mean no params. Anything else must be a struct or a map, as Python takes a dict.
+- A `float64` with no fraction is written as `5`, where Python writes `5.0`.
+- An answer larger than 64 MiB is refused. Python reads any size.
+- A failed call is one type, `HttpClientError`. Its `Kind` is the name of the exception class that Python raises, and its
+  message is that exception's text.
+- A `ZAMP_*` variable set to nothing counts as missing. Python sends an empty base URL, token or parent block id.
+- When the caller's `context.Context` is cancelled or runs out of time, the call returns the context's error
+  (`errors.Is(err, context.Canceled)`), with the action's id when it was waiting for one. The action goes on at
+  the platform, and its log block stays open.
+- A connection is kept for the next call for one second; Python opens one for every request.
+- A program that halts (for an approval or an answer) ends there and then: its deferred calls do not run. Python's
+  `finally` blocks do.
+
+Datasets:
+
+- A second `Commit` of a transaction returns `datasets.ErrTxDone`. Python sends the statements again when the same
+  transaction object is entered a second time.
+- `datasets.Transaction` and `datasets.Stream` take every option, so `ExpectedRows` given to one of them is an error when
+  it runs. Python's `transaction` and `stream` have no such argument.
+- `datasets.Stream` works on the statement's SQL text, so it cannot check that its key column is unique and NOT
+  NULL, or that the statement has no ORDER BY, LIMIT or OFFSET of its own. Python checks these from the table's
+  description. With a key that holds NULLs or repeats, rows are left out without an error.
+
+Logging:
+
+- The logging rules are on the `context.Context`, and `ConfigureLogging`, `ConfigureAutoActionLogs` and
+  `BindLoggingConfig` return the one to use. Python changes them in place.
+- `NewLoggingConfig()` is Python's `LoggingConfig()`. The zero value `LoggingConfig{}` shows nothing.
+- A shown `EmitText`, `EmitInfo`, `EmitDebug` or `EmitError` line, and the SDK's warnings about blocks, answers and
+  checkpoints, also go to `log/slog`'s default logger: stderr, until the program sets another, and without debug lines.
+  Python prints them to stdout. Both put the SDK's version on each line, as `sdk_version`.
+- `EmitInfo` does what `EmitText` does. Python's `emit_info` also keeps the line in the run's log file, on an ActionsHub
+  host.
+- `EmitLog` reads a level in any casing. Python's `emit_log` takes a `LogLevel` only.
+- `EmitLog`, `EmitToolUse` and `EmitToolResult` have no `auto`: in Python it marks the blocks that the SDK sends for an
+  action call, and in Go `actionexecutor` sends those itself.
+- `EmitToolUse` with an input that JSON cannot hold sends nothing and logs why. Python raises.
+- `EmitToolResult` shows bytes as their text, or in base64 when they are not text (Python: `b'...'`), and a value that
+  JSON has no form for, such as a map with a NaN in it, as package `fmt` prints it (Python: JSON with `NaN`).
+
+Asking a person:
+
+- `RequestUserInputForPhase` is Python's `request_user_input` in a workflow, which Python recognises by its host. It is
+  for Go code that runs a workflow's phases; the platform has no host for Go phases yet.
+- A post-action comes from `ResumeScript` or `RunWorkflow`, and an option is an `InputOption`. Python also takes a
+  dict or a tuple. An `InputOption` with an empty `Description` is sent without one.
+- An answer is read as text. One that is not there is `""` or an empty list, where Python gives `None`; a number or a
+  boolean is its text (`5`, `true`); an object or a list is `""`, where Python gives it as it came (`Responses` has it).
+  A `"response"` that is not an object is passed over, where Python raises.
+- The index of a question counts from 0. A negative one reads as no answer; in Python, -1 is the last one.
+
+Checkpoints:
+
+- `checkpoint.Once` and `checkpoint.Value` are functions, because a Go method cannot have a type parameter. A result
+  comes back as its JSON, so an unexported field is lost, on the first run too.
+- A result with a NaN, or with a number too large for a float, cannot be saved: the step has run and `checkpoint.Once`
+  returns an error. Python saves it as `NaN` or `Infinity`, which Go cannot read.
+- `HOME` set to nothing counts as not set, and the password database gives the home folder. Python reads it as `/`.
+
+Error texts:
+
+- Errors from the operating system and from reading JSON have Go's words (the text in brackets in "is not writable
+  (...)", and why an answer or a result cannot be read).

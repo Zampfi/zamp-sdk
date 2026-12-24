@@ -1,12 +1,15 @@
-// Package pyjson writes JSON the way Python's json.dumps does, so text the Go SDK sends, prints or
-// saves (request bodies, stdout markers, checkpoint files) is byte for byte what the Python SDK
-// writes: ", " and ": " separators, every non-ASCII character escaped as \uXXXX, floats in
-// Python's repr, and object keys in the order they arrive.
+// Package pyjson writes JSON in one fixed layout, so that the text the SDK sends, prints or saves
+// (request bodies, stdout markers, checkpoint files) is the same byte for byte whichever SDK writes
+// it: ", " and ": " separators, every non-ASCII character escaped as \uXXXX, a float always with a
+// fraction or an exponent, and object keys in the order they arrive.
 //
 // It re-encodes JSON text, so a value keeps the key order it had when it was encoded: a struct
-// its field order, a json.RawMessage the order of its text, a Go map sorted keys (Python keeps a
-// dict's insertion order; a Go map has none).
+// its field order, a json.RawMessage the order of its text, a Go map sorted keys.
 package pyjson
+
+// The layout is that of Python's json.dumps, hence the name, and Str, ReprString and Truthy are
+// Python's str(), repr() and bool(): the Python SDK writes its requests, files and error texts with
+// them. A dict keeps its insertion order there; a Go map has none.
 
 import (
 	"bytes"
@@ -20,7 +23,7 @@ import (
 	"unicode/utf16"
 )
 
-// Dumps is json.dumps(v).
+// Dumps is v as JSON text in the package's layout.
 func Dumps(v any) (string, error) {
 	raw, err := Marshal(v)
 	if err != nil {
@@ -29,7 +32,7 @@ func Dumps(v any) (string, error) {
 	return Reformat(raw)
 }
 
-// Marshal is encoding/json without HTML escaping (Python escapes no '<', '>' or '&').
+// Marshal is encoding/json without HTML escaping: '<', '>' and '&' stay as they are.
 func Marshal(v any) (json.RawMessage, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -57,7 +60,7 @@ func Unmarshal(raw []byte, out any) error {
 // IsNull: raw, as Marshal wrote it or as the json package cut it out of a document, is null.
 func IsNull(raw json.RawMessage) bool { return string(raw) == "null" }
 
-// Reformat re-encodes JSON text with Python's json.dumps layout.
+// Reformat re-encodes JSON text in the package's layout.
 func Reformat(raw []byte) (string, error) { return reformat(raw, "") }
 
 func reformat(raw []byte, newline string) (string, error) {
@@ -132,7 +135,7 @@ func write(b *strings.Builder, dec *json.Decoder, newline string) error {
 	return nil
 }
 
-// Quote is a JSON string literal with ensure_ascii=True escaping.
+// Quote is s as a JSON string literal, with everything but printable ASCII escaped.
 func Quote(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
@@ -170,8 +173,8 @@ func Quote(s string) string {
 	return b.String()
 }
 
-// Number is a JSON number as Python writes it after reading it: an integer as its digits, any
-// number with a fraction or an exponent as a Python float repr ("1.0", "1e-05", "1e+16").
+// Number is a JSON number in the package's layout: an integer as its digits, any number with a
+// fraction or an exponent as FloatRepr writes it ("1.0", "1e-05", "1e+16").
 func Number(lit string) string {
 	if !strings.ContainsAny(lit, ".eE") {
 		if lit == "-0" {
@@ -186,7 +189,8 @@ func Number(lit string) string {
 	return FloatRepr(f)
 }
 
-// FloatRepr is Python's repr(float), but for infinity and NaN, which read as json.dumps writes them.
+// FloatRepr is f in the fewest digits that read back as f, always with a fraction or an exponent
+// ("5.0", "1e-05"). Infinity and NaN are "Infinity", "-Infinity" and "NaN".
 func FloatRepr(f float64) string {
 	switch {
 	case math.IsInf(f, 1):
@@ -208,8 +212,8 @@ func FloatRepr(f float64) string {
 	return s
 }
 
-// Float marshals as a Python float (5 -> 5.0): for the SDK's own float fields.
+// Float marshals as FloatRepr writes it (5 as 5.0): for the SDK's own float fields.
 type Float float64
 
-// MarshalJSON writes the Python float repr.
+// MarshalJSON writes FloatRepr's text.
 func (f Float) MarshalJSON() ([]byte, error) { return []byte(FloatRepr(float64(f))), nil }

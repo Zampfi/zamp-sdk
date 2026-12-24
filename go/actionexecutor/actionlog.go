@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/constants"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/executor"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
 	"github.com/Zampfi/zamp-sdk/go/v2/logging"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 )
@@ -17,22 +17,22 @@ import (
 // executeAndShow runs the call and decodes its result into out, unless out is nil. It halts the
 // program when the call needs approval. The call is shown as a block in the live message when the
 // run, or logAction, says so; a result that does not fit out closes the block as failed.
-func executeAndShow(ctx context.Context, req core.Request, out any, logAction *bool) (json.RawMessage, error) {
+func executeAndShow(ctx context.Context, req executor.Request, out any, logAction *bool) (json.RawMessage, error) {
 	var block *actionLog
 	if canEmit(ctx, req.Config, req.ChannelContext) && shouldLog(ctx, req.Action, logAction) {
 		block = openActionLog(ctx, req)
 	}
-	result, err := core.Execute(ctx, req)
+	result, err := executor.Execute(ctx, req)
 	if err == nil && out != nil {
 		if err = pyjson.Unmarshal(result, out); err != nil {
 			err = fmt.Errorf("decoding the result of %s: %w", req.Action, err)
 		}
 	}
-	var approval *core.ApprovalRequiredError
+	var approval *executor.ApprovalRequiredError
 	switch {
 	case errors.As(err, &approval):
 		// Returns only when a test replaced the exit.
-		core.HaltForApproval(approval, func() { block.close(ctx, "Waiting for approval") })
+		executor.HaltForApproval(approval, func() { block.close(ctx, "Waiting for approval") })
 	case err != nil:
 		block.close(ctx, "FAILED: "+err.Error())
 	default:
@@ -45,14 +45,14 @@ func executeAndShow(ctx context.Context, req core.Request, out any, logAction *b
 // own, sent with the run's environment, and needs a channel to appear in. The call has to go to
 // that same deployment with that same token, or its input and result would be shown to another
 // tenant.
-func canEmit(ctx context.Context, cfg core.SdkConfig, channel *zampcontext.ChannelContext) bool {
-	return channel != nil && core.IsAmbientDeployment(ctx, cfg) && cfg.AuthToken == zampcontext.Env(ctx)(zampcontext.EnvAuthToken)
+func canEmit(ctx context.Context, cfg executor.SdkConfig, channel *zampcontext.ChannelContext) bool {
+	return channel != nil && executor.IsAmbientDeployment(ctx, cfg) && cfg.AuthToken == zampcontext.Env(ctx)(zampcontext.EnvAuthToken)
 }
 
 // shouldLog: this call gets a block. The first check comes before what the caller asks for:
 // showing an emit_log call would send another.
 func shouldLog(ctx context.Context, action string, logAction *bool) bool {
-	if slices.Contains(wire.NonLoggableActions, action) {
+	if slices.Contains(constants.NonLoggableActions, action) {
 		return false
 	}
 	if logAction != nil {
@@ -66,8 +66,8 @@ type actionLog struct{ id, action string }
 
 // openActionLog shows the call as running. It is nil when the block did not arrive: a result under
 // a call that never appeared would read as the result of nothing.
-func openActionLog(ctx context.Context, req core.Request) *actionLog {
-	id := wire.NewEmitID()
+func openActionLog(ctx context.Context, req executor.Request) *actionLog {
+	id := executor.NewEmitID()
 	input, _ := pyjson.Dumps(req.Params) // ExecuteRaw has encoded them already
 	block := &logging.ToolUseContentBlock{Id: &id, Name: &req.Action, DisplayTitle: req.Summary, InputJson: &input}
 	if !logging.EmitLog(shown(ctx), block).Ok {

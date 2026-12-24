@@ -1,6 +1,6 @@
-// Package conformance runs the shared cases in ../../conformance/cases against the Go SDK. The
-// Python runner, python/conformance/conformance_test.py, runs the same files against the Python SDK: a case
-// that passes in one and fails in the other is drift. The format is in conformance/README.md.
+// Package conformance runs the shared cases in ../../conformance/cases against the Go SDK. Every SDK
+// of the platform runs the same files: a case that passes in one and fails in another is drift. The
+// format, and where each runner is, is in conformance/README.md.
 //
 // Set ZAMP_CONFORMANCE_CASES to run other case files (a directory or one file).
 package conformance

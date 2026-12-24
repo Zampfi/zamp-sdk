@@ -1,6 +1,5 @@
 // Package checkpoint makes a program resumable: when it is run again from the top, a step that
-// already ran is skipped and its saved result comes back. It is the Go counterpart of the Python
-// SDK's zamp_sdk.checkpoint, and writes the same file.
+// already ran is skipped and its saved result comes back.
 //
 //	cp, err := checkpoint.NewCheckpoint(ctx)
 //	if err != nil {
@@ -23,13 +22,12 @@
 //
 // A result is its JSON: what JSON does not carry (an unexported field) is lost, on the first run
 // too, so that the first run and a re-run see the same value. A result that JSON has no form for (a
-// func, NaN, a number too large for a float) is an error and is not saved. Python saves the last two
-// as NaN and Infinity, which Go could not read back.
+// func, NaN, a number too large for a float) is an error and is not saved: it could not be read back.
 //
 // All the checkpoints of one process that share a run share its file safely. Two processes that save
-// steps of one run at the same moment can lose one, as in Python.
+// steps of one run at the same moment can lose one.
 //
-// Once and Value are functions, not methods as in Python, because a Go method cannot have a type
+// Once and Value are functions, not methods of Checkpoint, because a Go method cannot have a type
 // parameter.
 package checkpoint
 
@@ -46,10 +44,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/constants"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/logger"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/proc"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 )
 
@@ -90,12 +88,12 @@ func NewCheckpoint(ctx context.Context, opts ...Option) (*Checkpoint, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(home, wire.CheckpointDir)
+	dir := filepath.Join(home, constants.CheckpointDir)
 	if err := ensureWritable(dir); err != nil {
 		return nil, fmt.Errorf("Checkpoint cannot save progress: %s is not writable (%w). No step has run.", dir, err)
 	}
 	digest := sha256.Sum256([]byte(key))
-	path := filepath.Join(dir, wire.CheckpointFilePrefix+hex.EncodeToString(digest[:8])+".json")
+	path := filepath.Join(dir, constants.CheckpointFilePrefix+hex.EncodeToString(digest[:8])+".json")
 	lock, _ := fileLocks.LoadOrStore(path, &sync.Mutex{})
 	return &Checkpoint{path: path, mu: lock.(*sync.Mutex)}, nil
 }
@@ -113,7 +111,7 @@ func ensureWritable(dir string) error {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return err
 	}
-	probe, err := os.CreateTemp(dir, wire.CheckpointFilePrefix+"*.probe")
+	probe, err := os.CreateTemp(dir, constants.CheckpointFilePrefix+"*.probe")
 	if err != nil {
 		return err
 	}
@@ -268,7 +266,7 @@ func (p progress) text() string {
 
 // replaceFile writes text to path in one move: a program stopped half way leaves the old file.
 func replaceFile(path, text string) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), wire.CheckpointFilePrefix+"*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), constants.CheckpointFilePrefix+"*.tmp")
 	if err != nil {
 		return err
 	}

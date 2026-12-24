@@ -1,5 +1,5 @@
-// Package logging streams content blocks into the running agent's live message: the Go counterpart
-// of the Python SDK's zamp_sdk.logging. Each block is one emit_log platform action.
+// Package logging streams content blocks into the running agent's live message. Each block is one
+// emit_log platform action.
 //
 //	logging.EmitText(ctx, "Fetched 30/120 events")
 //
@@ -9,14 +9,12 @@
 //
 // An emit never fails the program: what went wrong is in its EmitLogResult.
 //
-// Where Python keeps the run's logging rules in a context variable, Go keeps them on the
-// context.Context: BindLoggingConfig, ConfigureLogging and ConfigureAutoActionLogs return the
-// context to use from there on.
+// The run's logging rules are on the context.Context: BindLoggingConfig, ConfigureLogging and
+// ConfigureAutoActionLogs return the context to use from there on.
 //
-// Lines the Python SDK prints through its logger (each EmitText, EmitInfo, EmitDebug and EmitError
-// line that is shown, and a warning for a block that did not arrive) go to log/slog's default
-// logger, with the SDK's version as sdk_version. Python's step capture is not here: only an
-// ActionsHub host reads what it records.
+// Each EmitText, EmitInfo, EmitDebug and EmitError line that is shown also goes to log/slog's default
+// logger, and so does a warning for a block that did not arrive, with the SDK's version as
+// sdk_version.
 package logging
 
 import (
@@ -28,16 +26,14 @@ import (
 	"reflect"
 	"unicode/utf8"
 
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/constants"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/executor"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/logger"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 )
 
-// The options are the Python SDK's keyword arguments; an option's type says which function takes it.
-// Python's auto is not here: it marks the blocks the SDK sends for an action call, which package
-// actionexecutor does itself.
+// An option's type says which function takes it.
 type (
 	// LevelOption is an option of EmitLog and of ConfigureLogging.
 	LevelOption LogLevel
@@ -50,8 +46,7 @@ type (
 )
 
 // Level is a line's level (EmitLog; without it LogLevelInfo), or the lowest level to show
-// (ConfigureLogging). Any casing is read; in Python by configure_logging only, and emit_log takes a
-// LogLevel.
+// (ConfigureLogging). Any casing is read.
 func Level(level LogLevel) LevelOption { return LevelOption(level) }
 
 // DisplayTitle is the block's header, a short summary for a person.
@@ -118,39 +113,39 @@ func emit(ctx context.Context, block ContentBlock) EmitLogResult {
 	return EmitLogResult{Ok: true, Result: result}
 }
 
-// send runs the emit_log action. It goes to package core and not to actionexecutor, which imports
+// send runs the emit_log action. It goes to package executor and not to actionexecutor, which imports
 // this package to show its calls.
 func send(ctx context.Context, block ContentBlock) (json.RawMessage, error) {
 	if block == nil || reflect.ValueOf(block).IsNil() {
 		return nil, errors.New("there is no block to emit: it is nil")
 	}
 	block.setDefaults(zampcontext.Env(ctx)(zampcontext.EnvToolCallId))
-	if err := core.CheckHost(ctx); err != nil {
+	if err := executor.CheckHost(ctx); err != nil {
 		return nil, err
 	}
-	cfg, err := core.ResolveConfig(ctx, "", "")
+	cfg, err := executor.ResolveConfig(ctx, "", "")
 	if err != nil {
 		return nil, err
 	}
 	summary := "Emit log to current agent context"
-	result, err := core.Execute(ctx, core.Request{
-		Action: wire.EmitLogAction, Params: map[string]any{"block": block}, Config: cfg,
+	result, err := executor.Execute(ctx, executor.Request{
+		Action: constants.EmitLogAction, Params: map[string]any{"block": block}, Config: cfg,
 		ChannelContext: zampcontext.ResolveChannelContext(ctx), Summary: &summary,
 	})
-	var approval *core.ApprovalRequiredError
+	var approval *executor.ApprovalRequiredError
 	if errors.As(err, &approval) {
-		core.HaltForApproval(approval, func() {})
+		executor.HaltForApproval(approval, func() {})
 	}
 	return result, err
 }
 
-// EmitText shows a progress line in the agent's live message. EmitInfo does the same here; they
-// differ only on Python's ActionsHub host, which also keeps an EmitInfo line in the run's log file.
+// EmitText shows a progress line in the agent's live message.
 func EmitText(ctx context.Context, content string) EmitLogResult {
 	return emitLine(ctx, "emit_text", LogLevelInfo, slog.LevelInfo, content)
 }
 
-// EmitInfo shows an informational line.
+// EmitInfo shows an informational line. It does what EmitText does, for code that names its levels;
+// only the copy in the program's own log differs, by its message: emit_info, not emit_text.
 func EmitInfo(ctx context.Context, content string) EmitLogResult {
 	return emitLine(ctx, "emit_info", LogLevelInfo, slog.LevelInfo, content)
 }
@@ -177,7 +172,7 @@ func emitLine(ctx context.Context, event string, level LogLevel, printed slog.Le
 
 // EmitToolUse shows a tool call as running and returns the block's id, which EmitToolResult closes
 // it with. The id comes back whether or not the block arrived; a failure is logged, and an Input
-// that JSON cannot hold is one (Python raises).
+// that JSON cannot hold is one.
 func EmitToolUse(ctx context.Context, name string, opts ...ToolUseOption) string {
 	block := &ToolUseContentBlock{Name: &name}
 	var failed error
@@ -185,7 +180,7 @@ func EmitToolUse(ctx context.Context, name string, opts ...ToolUseOption) string
 		failed = errors.Join(failed, opt(block))
 	}
 	if block.Id == nil || *block.Id == "" {
-		id := wire.NewEmitID()
+		id := executor.NewEmitID()
 		block.Id = &id
 	}
 	if failed != nil {
@@ -197,12 +192,10 @@ func EmitToolUse(ctx context.Context, name string, opts ...ToolUseOption) string
 }
 
 // EmitToolResult completes the block EmitToolUse opened with id. Pass the value the work gave. It is
-// shown as Python shows it: nil as "Success (no output)", a string as it is, an object or a list as
-// indented JSON, a number or a boolean as Python's str() of it, an error as its text.
-//
-// Two kinds of value read otherwise than in Python. Bytes are shown as their text, or in base64 when
-// they are not text (Python: b'...'). A value that JSON has no form for, such as a map with a NaN in
-// it, is shown as package fmt prints it.
+// shown as text: nil as "Success (no output)", a string as it is, an object or a list as indented
+// JSON, a number as its digits, a boolean as True or False, an error as its text, and bytes as their
+// text, or in base64 when they are not text. A value that JSON has no form for, such as a map with a
+// NaN in it, is shown as package fmt prints it.
 func EmitToolResult(ctx context.Context, id string, content any, opts ...ToolResultOption) EmitLogResult {
 	text := stringifyToolResult(content)
 	block := &ToolResultContentBlock{Id: &id, Content: &text}

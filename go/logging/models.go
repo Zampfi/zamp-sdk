@@ -1,6 +1,6 @@
 package logging
 
-// ContentBlockType is the kind of a content block.
+// ContentBlockType says which of the three blocks a ContentBlock is. EmitLog sets it.
 type ContentBlockType string
 
 const (
@@ -10,16 +10,16 @@ const (
 )
 
 // ContentBlock is one piece of agent output: a *TextContentBlock, a *ToolUseContentBlock or a
-// *ToolResultContentBlock. In a block, a nil pointer is Python's None and is sent as null.
+// *ToolResultContentBlock. In a block, a nil pointer is sent as null.
 type ContentBlock interface {
-	// setDefaults fills in what the caller left out, as Python's models do when they are built.
+	// setDefaults fills in what the caller left out.
 	setDefaults(parentBlockID string)
 }
 
 // ContentBlockBase is the fields every block has.
 type ContentBlockBase struct {
 	Index          int     `json:"index"`       // the platform assigns it: leave it 0
-	IsComplete     *bool   `json:"is_complete"` // EmitLog makes nil true, Python's default
+	IsComplete     *bool   `json:"is_complete"` // EmitLog makes nil true
 	StartTimestamp *string `json:"start_timestamp"`
 	StopTimestamp  *string `json:"stop_timestamp"`
 	ParentBlockId  *string `json:"parent_block_id"` // EmitLog makes nil the running tool's id
@@ -35,7 +35,7 @@ func (b *ContentBlockBase) setBaseDefaults(parentBlockID string) {
 	}
 }
 
-// TextContentBlock is a text update.
+// TextContentBlock is a line, or more, of text. EmitText and the calls like it build one.
 type TextContentBlock struct {
 	ContentBlockBase
 	Type    ContentBlockType `json:"type"` // EmitLog sets it

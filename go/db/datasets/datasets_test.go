@@ -14,7 +14,7 @@ import (
 
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
 	"github.com/Zampfi/zamp-sdk/go/v2/db/datasets"
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/executor"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 	"github.com/Zampfi/zamp-sdk/go/v2/ztest"
 )
@@ -386,7 +386,7 @@ func TestARequestTimeoutIsAnAgentDbError(t *testing.T) {
 	defer close(release)
 	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { <-release; return ztest.OK(rows()) })
 	var asked []time.Duration
-	defer core.SetRequestTimeout(func(d time.Duration) time.Duration { asked = append(asked, d); return 50 * time.Millisecond })()
+	defer executor.SetRequestTimeout(func(d time.Duration) time.Duration { asked = append(asked, d); return 50 * time.Millisecond })()
 	ctx := p.Context(context.Background())
 
 	_, err := datasets.Execute(ctx, datasets.S("UPDATE t SET v = 1"))
@@ -608,7 +608,7 @@ func TestATransactionIsSentAtMostOnce(t *testing.T) {
 				return *c.reply
 			})
 			if c.reply == nil && !c.stops {
-				defer core.SetRequestTimeout(func(time.Duration) time.Duration { return 200 * time.Millisecond })()
+				defer executor.SetRequestTimeout(func(time.Duration) time.Duration { return 200 * time.Millisecond })()
 			}
 			tx := datasets.Transaction()
 			tx.Add(datasets.S("UPDATE t SET a = a + 1"))

@@ -7,15 +7,15 @@ import (
 	"os/user"
 	"strings"
 
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/constants"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/logger"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/proc"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
-	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
 )
 
 // UserInputResponse is the person's answer: one entry per question, in the order asked, as the
 // platform sent it (numbers as json.Number). The methods take a question's index; for a question
-// that was not asked, or not answered that way, they give the empty value (Python: None).
+// that was not asked, or not answered that way, they give the empty value.
 type UserInputResponse struct {
 	Responses []map[string]any `json:"responses"`
 }
@@ -46,7 +46,7 @@ func ParseUserInput(value string) (*UserInputResponse, error) {
 // with, or nil when no answer did.
 func UserInputFrom(workflowParams map[string]any) (*UserInputResponse, error) {
 	// Through JSON, so that it reads the same whatever Go types the params have.
-	raw, err := pyjson.Marshal(workflowParams[wire.UserInputWorkflowParamsKey])
+	raw, err := pyjson.Marshal(workflowParams[constants.UserInputWorkflowParamsKey])
 	if err != nil {
 		return nil, fmt.Errorf("reading the answer in the workflow params: %w", err)
 	}
