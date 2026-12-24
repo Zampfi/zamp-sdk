@@ -7,7 +7,7 @@ import (
 	zamp "github.com/Zampfi/zamp-sdk/go/v2"
 )
 
-// version is bound to every line under the key that the Python SDK's logger binds it to.
+// version is added to every SDK log line as sdk_version.
 var version = slog.String("sdk_version", zamp.Version())
 
 // Default is log/slog's default logger with the SDK's version on each line. Ask for it at each

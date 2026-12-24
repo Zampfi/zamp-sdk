@@ -32,7 +32,7 @@ func (l LogLevel) Severity() int {
 	return 0
 }
 
-// parseLevel reads a level in any casing; anything else is an error with the Python SDK's text.
+// parseLevel reads a level in any casing; anything else is an error.
 func parseLevel(value LogLevel) (LogLevel, error) {
 	level := LogLevel(strings.ToLower(strings.TrimSpace(string(value))))
 	if level.Severity() == 0 {
@@ -88,7 +88,7 @@ func CurrentLoggingConfig(ctx context.Context) LoggingConfig {
 	return config
 }
 
-// flag reads a boolean variable; anything but the four words Python reads keeps the fallback.
+// flag reads a boolean variable; anything but 1, true, 0 or false keeps the fallback.
 func flag(value string, fallback bool) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "1", "true":

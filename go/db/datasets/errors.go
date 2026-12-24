@@ -53,7 +53,7 @@ func (e *AgentDbError) Unwrap() error { return e.Err }
 //	"agent_db_create_dataset failed [sqlstate=42501]: ..."    (per action)
 //
 // and the executor's "Action <id> <status>: <error>" wrapper. Tokens match independently and
-// tolerantly (the Python SDK's regexes), so a changed shape degrades to a plain message.
+// tolerantly, so a changed shape degrades to a plain message.
 var (
 	sqlstateRE   = regexp.MustCompile(`(?i)sqlstate[=:]\s*([0-9A-Za-z]{5})\b`)
 	stmtIndexRE  = regexp.MustCompile(`(?i)statement[\s_](?:index[=:]\s*)?(\d+)`)

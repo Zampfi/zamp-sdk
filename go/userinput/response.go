@@ -167,8 +167,8 @@ func resolveSandboxPath(path string) string {
 	return "/home/" + path
 }
 
-// expandUser is Python's os.path.expanduser: "~" is this user's home and "~name" that user's. A
-// path whose home is not known stays as it is.
+// expandUser expands a leading "~" to this user's home and "~name" to that user's. A path whose
+// home is not known stays as it is.
 func expandUser(path string) string {
 	name, _, _ := strings.Cut(path[1:], "/")
 	home, err := homeOf(name)

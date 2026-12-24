@@ -22,7 +22,7 @@ import (
 // ResolveConfig is the explicit values, else ZAMP_BASE_URL / ZAMP_AUTH_TOKEN. A missing variable is
 // an error of KindKeyError that names it.
 func ResolveConfig(ctx context.Context, baseURL, token string) (SdkConfig, error) {
-	// The message is the name in quotes, as Python's os.environ[...] raises it.
+	// The message of a missing variable is its name in quotes.
 	getenv := zampcontext.Env(ctx)
 	if baseURL == "" {
 		if baseURL = getenv(zampcontext.EnvBaseUrl); baseURL == "" {
@@ -123,8 +123,8 @@ func Execute(ctx context.Context, req Request) (json.RawMessage, error) {
 	return c.poll(ctx, id, req.Action, limit)
 }
 
-// requiredString is data[key] as Python reads it: a missing key is KeyError, any value is used as
-// its str().
+// requiredString is data[key] as text: a missing key is an error of kind KeyError, and any value
+// is used as its text.
 func requiredString(data map[string]json.RawMessage, key string) (string, error) {
 	raw, ok := data[key]
 	if !ok {

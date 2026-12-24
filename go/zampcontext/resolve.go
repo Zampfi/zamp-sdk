@@ -27,8 +27,7 @@ func ResolveContext(ctx context.Context) map[string]string {
 var hyphenatedUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // canonicalUUID gives a UUID in its usual form (lower case, 8-4-4-4-12), and whether s is one.
-// It takes the forms pydantic's UUID takes: 32 hex digits, or 8-4-4-4-12 bare, in braces, or
-// after "urn:uuid:".
+// It takes four forms: 32 hex digits, or 8-4-4-4-12 bare, in braces, or after "urn:uuid:".
 func canonicalUUID(s string) (string, bool) {
 	switch {
 	case len(s) == 32:

@@ -19,8 +19,7 @@ import (
 // runaway result cannot take the process's memory.
 var maxResponseBytes int64 = 64 << 20
 
-// httpClient is shared by every call. No proxy from the environment: the Python SDK's aiohttp
-// session does not read one either.
+// httpClient is shared by every call. Proxy settings in the environment are ignored.
 var httpClient = &http.Client{CheckRedirect: checkRedirect, Transport: &http.Transport{
 	DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 	ForceAttemptHTTP2:   true,
@@ -34,8 +33,8 @@ var httpClient = &http.Client{CheckRedirect: checkRedirect, Transport: &http.Tra
 }}
 
 // checkRedirect follows a redirect as net/http does (at most 10), but the token goes only to the
-// origin it was sent to: another scheme, host or port gets the request without it, as in the
-// Python SDK's HTTP client. net/http alone would send it on to another port or a subdomain.
+// origin it was sent to: another scheme, host or port gets the request without it.
+// net/http alone would send it on to another port or a subdomain.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
@@ -84,11 +83,11 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 	case caller.Err() != nil:
 		return nil, caller.Err() // the caller stopped the call: its own error, not a failed call
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil:
-		// aiohttp raises a bare TimeoutError, whose text is empty.
+		// Nothing follows the colon: the shared cases compare this text word for word.
 		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Request timed out: ", Err: err, stage: ErrRequestFailed}
 	default:
 		// No status: an answer that could not be read is a network error and is not retried,
-		// whatever its status line said (Python's client never sees that status).
+		// whatever its status line said.
 		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), Err: err, stage: ErrRequestFailed}
 	}
 	if int64(len(data)) > maxResponseBytes {
@@ -130,8 +129,8 @@ func send(req *http.Request) (status int, data []byte, err error) {
 	return resp.StatusCode, data, err
 }
 
-// errorText is the Python client's reading of a non-null "error": an object's "message" (as
-// str() of whatever it holds), else str() of the value itself.
+// errorText is the text of a non-null "error": an object's "message", whatever it holds, as text,
+// else the value itself as text.
 func errorText(raw json.RawMessage) string {
 	if m, ok := pyjson.Object(raw)["message"]; ok {
 		return pyjson.Str(m)

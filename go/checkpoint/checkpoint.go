@@ -198,7 +198,7 @@ func (cp *Checkpoint) enter(ctx context.Context, step string) (leave func(), err
 func dumps(result any) (json.RawMessage, error) {
 	text, err := pyjson.Dumps(result)
 	if err == nil && !json.Valid([]byte(text)) {
-		err = errors.New("it holds a number too large for a float") // written as Infinity, as Python does
+		err = errors.New("it holds a number too large for a float") // it would be written as Infinity, which is not JSON
 	}
 	return json.RawMessage(text), err
 }

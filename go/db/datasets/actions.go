@@ -22,7 +22,7 @@ func call(ctx context.Context, action string, params any, mode actionexecutor.Ex
 	raw, err := actionexecutor.ExecuteRaw(ctx, action, params, actionexecutor.WithExecutionMode(mode))
 	if err != nil {
 		// ctx, not the error's kind: a request the platform did not answer in time also reads as a
-		// deadline, and that one is a failed call (Python raises AgentDbError for it).
+		// deadline, and that one is a failed call.
 		if ctx.Err() != nil {
 			return nil, err
 		}

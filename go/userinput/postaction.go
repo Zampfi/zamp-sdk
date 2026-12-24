@@ -100,7 +100,8 @@ func RunWorkflow(workflowName, codeDirectoryPath string, opts ...WorkflowOption)
 }
 
 // wrongPostAction and incompletePostAction refuse a post-action before the question is registered:
-// after it, a person would be asked and nothing could act on the answer. The texts are Python's.
+// after it, a person would be asked and nothing could act on the answer. The shared cases compare
+// the texts word for word.
 func wrongPostAction(action PostAction, builder string) error {
 	got := "nothing"
 	if action != nil {

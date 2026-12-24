@@ -61,7 +61,7 @@ func HomeDir() (string, error) {
 	if home := os.Getenv("HOME"); home != "" {
 		return home, nil
 	}
-	u, err := user.Current() // as Python's Path.home() does, so both SDKs find the same checkpoint file
+	u, err := user.Current() // the home in the password database, so every SDK finds the same checkpoint file
 	if err != nil {
 		return "", fmt.Errorf("finding the home folder: %w", err)
 	}
