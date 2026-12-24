@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,7 +21,7 @@ import (
 	"github.com/Zampfi/zamp-sdk/go/v2/ztest"
 )
 
-func channelEnv(p *ztest.Pantheon) {
+func channelEnv(p *ztest.Platform) {
 	p.Env[zampcontext.EnvChannelType] = "conversation"
 	p.Env[zampcontext.EnvChannelId] = "6f9619ff-8b86-d011-b42d-00c04fc964ff"
 	p.Env[zampcontext.EnvStreamingId] = "s1"
@@ -72,7 +73,7 @@ func TestErrors(t *testing.T) {
 	if _, err = actionexecutor.ExecuteRaw(ctx, "fails", nil); err == nil || err.Error() != "boom" {
 		t.Errorf("failed: %v", err)
 	}
-	if _, err = actionexecutor.ExecuteRaw(ctx, "nulls", nil); err == nil || err.Error() != "Action act-3 TIMED_OUT: None" {
+	if _, err = actionexecutor.ExecuteRaw(ctx, "nulls", nil); err == nil || err.Error() != "Action act-3 TIMED_OUT: no reason given" {
 		t.Errorf("null error: %v", err)
 	}
 	delete(p.Env, zampcontext.EnvAuthToken)
@@ -85,6 +86,85 @@ func TestErrors(t *testing.T) {
 	p.Env[zampcontext.EnvExecutionHost] = "actions_hub"
 	if _, err = actionexecutor.ExecuteRaw(ctx, "fails", nil, actionexecutor.AuthToken(ztest.Token)); err == nil || !strings.Contains(err.Error(), "API host only") {
 		t.Errorf("host: %v", err)
+	}
+}
+
+// Every failed call says at which stage it failed: it matches one of the six errors, and one only.
+func TestAFailedCallMatchesTheErrorOfItsStage(t *testing.T) {
+	stages := []error{actionexecutor.ErrValidation, actionexecutor.ErrMissingConfig, actionexecutor.ErrRequestFailed,
+		actionexecutor.ErrInvalidResponse, actionexecutor.ErrActionFailed, actionexecutor.ErrActionTimeout}
+	inline := actionexecutor.WithExecutionMode(actionexecutor.ExecutionModeInline)
+	answer := func(body any) *ztest.Reply { return &ztest.Reply{Body: body} }
+	refused, failed := ztest.HTTPError(422, "bad params"), ztest.Failed("boom")
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	for name, c := range map[string]struct {
+		params any
+		env    map[string]string
+		opts   []actionexecutor.Option
+		reply  *ztest.Reply // nil: no answer in time
+		want   error
+		kind   string
+	}{
+		"params that are a list":       {params: []int{1}, want: actionexecutor.ErrValidation, kind: actionexecutor.KindValueError},
+		"params that JSON cannot hold": {params: map[string]any{"f": func() {}}, want: actionexecutor.ErrValidation, kind: actionexecutor.KindValueError},
+		"an unknown mode":              {opts: []actionexecutor.Option{actionexecutor.WithExecutionMode("inline")}, want: actionexecutor.ErrValidation, kind: actionexecutor.KindValueError},
+		"a timeout of zero":            {opts: []actionexecutor.Option{actionexecutor.ActionStartToCloseTimeout(0)}, want: actionexecutor.ErrValidation, kind: actionexecutor.KindValueError},
+		"a retry policy JSON cannot hold": {opts: []actionexecutor.Option{actionexecutor.ActionRetryPolicy(actionexecutor.RetryPolicy{BackoffCoefficient: math.NaN()})},
+			want: actionexecutor.ErrValidation, kind: actionexecutor.KindHttpClientError},
+		"a base URL that is none": {opts: []actionexecutor.Option{actionexecutor.BaseUrl("http://[")}, want: actionexecutor.ErrValidation, kind: actionexecutor.KindHttpClientError},
+		"another host":            {env: map[string]string{zampcontext.EnvExecutionHost: "actions_hub"}, want: actionexecutor.ErrValidation, kind: actionexecutor.KindValueError},
+		"an unknown host":         {env: map[string]string{zampcontext.EnvExecutionHost: "mars"}, want: actionexecutor.ErrValidation, kind: actionexecutor.KindValueError},
+
+		"no base URL": {env: map[string]string{zampcontext.EnvBaseUrl: ""}, want: actionexecutor.ErrMissingConfig, kind: actionexecutor.KindKeyError},
+		"no token":    {env: map[string]string{zampcontext.EnvAuthToken: ""}, want: actionexecutor.ErrMissingConfig, kind: actionexecutor.KindKeyError},
+
+		"a 422":             {reply: &refused, want: actionexecutor.ErrRequestFailed, kind: actionexecutor.KindHttpClientError},
+		"nobody listening":  {opts: []actionexecutor.Option{actionexecutor.BaseUrl(closed.URL)}, want: actionexecutor.ErrRequestFailed, kind: actionexecutor.KindHttpClientError},
+		"no answer in time": {want: actionexecutor.ErrRequestFailed, kind: actionexecutor.KindHttpClientError},
+
+		"not an object":              {opts: []actionexecutor.Option{inline}, reply: answer("text"), want: actionexecutor.ErrInvalidResponse, kind: actionexecutor.KindHttpClientError},
+		"no id":                      {opts: []actionexecutor.Option{inline}, reply: answer(map[string]any{"result": 1}), want: actionexecutor.ErrInvalidResponse, kind: actionexecutor.KindKeyError},
+		"no status":                  {opts: []actionexecutor.Option{inline}, reply: answer(map[string]any{"id": "a1"}), want: actionexecutor.ErrInvalidResponse, kind: actionexecutor.KindKeyError},
+		"an unknown status":          {reply: answer(map[string]any{"status": "WEIRD"}), want: actionexecutor.ErrInvalidResponse, kind: actionexecutor.KindRuntimeError},
+		"approval with no policy id": {reply: answer(map[string]any{"status": "APPROVAL_REQUIRED"}), want: actionexecutor.ErrInvalidResponse, kind: actionexecutor.KindRuntimeError},
+
+		"the platform's error text":   {reply: &failed, want: actionexecutor.ErrActionFailed, kind: actionexecutor.KindHttpClientError},
+		"FAILED without a reason":     {reply: answer(map[string]any{"status": "FAILED", "error": nil}), want: actionexecutor.ErrActionFailed, kind: actionexecutor.KindRuntimeError},
+		"TIMED_OUT at the platform":   {reply: answer(map[string]any{"status": "TIMED_OUT"}), want: actionexecutor.ErrActionFailed, kind: actionexecutor.KindRuntimeError},
+		"still running after an hour": {reply: answer(map[string]any{"status": "RUNNING"}), want: actionexecutor.ErrActionTimeout, kind: actionexecutor.KindTimeoutError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := ztest.New(t)
+			release := make(chan struct{})
+			defer close(release)
+			p.Handle("act", func(ztest.Request) ztest.Reply {
+				if c.reply == nil {
+					<-release
+					return ztest.OK(nil)
+				}
+				return *c.reply
+			})
+			if c.reply == nil {
+				defer core.SetRequestTimeout(func(time.Duration) time.Duration { return 50 * time.Millisecond })()
+			}
+			for key, value := range c.env {
+				p.Env[key] = value
+			}
+			_, err := actionexecutor.ExecuteRaw(p.Context(context.Background()), "act", c.params, c.opts...)
+			var failure *actionexecutor.HttpClientError
+			if !errors.As(err, &failure) || failure.Kind != c.kind {
+				t.Fatalf("got %#v", err)
+			}
+			for _, stage := range stages {
+				if errors.Is(err, stage) != (stage == c.want) {
+					t.Errorf("%v: errors.Is(err, %q) is %v", err, stage, stage != c.want)
+				}
+			}
+			if nothingSent := c.want == actionexecutor.ErrValidation || c.want == actionexecutor.ErrMissingConfig; nothingSent && len(p.Requests()) != 0 {
+				t.Errorf("%v after %d requests", err, len(p.Requests()))
+			}
+		})
 	}
 }
 
@@ -116,7 +196,7 @@ func TestAmbientHeadersOnlyToTheRunsDeployment(t *testing.T) {
 }
 
 // contents is what each log block sent so far shows: a tool_use's title, a tool_result's text.
-func contents(p *ztest.Pantheon) []string {
+func contents(p *ztest.Platform) []string {
 	var out []string
 	for _, r := range p.Requests() {
 		if block, ok := r.Params["block"].(map[string]any); ok && block["type"] == "tool_use" {

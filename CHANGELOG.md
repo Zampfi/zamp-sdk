@@ -9,6 +9,8 @@
   with squirrel, as Python's are with SQLAlchemy. Mocks and evals stay Python only until Go code needs them. Each
   release also tags `go/vX.Y.Z` with the same number. `spec/wire.yaml`, the shared cases in `conformance/` and
   `PARITY.md` keep the shared modules the same; the rule is in `AGENTS.md`.
+- **Changed: a failed action to which the platform gives no reason reads `Action <id> TIMED_OUT: no reason given`**, where
+  the text ended in `None`. This is a FAILED, CANCELED, TERMINATED or TIMED_OUT action whose `error` is null.
 - **Breaking for git installs: the Python SDK moved into `python/`.** The package on PyPI is unchanged. An install
   from git now names the folder: `pip install "zamp-sdk @ git+https://github.com/Zampfi/zamp-sdk.git@<tag>#subdirectory=python"`,
   or in Poetry `zamp-sdk = {git = "...", rev = "<tag>", subdirectory = "python"}`. Tags before this release keep the
@@ -40,7 +42,7 @@
   are left out of mock inputs and traces.
   `credential` and `client_key` join the credential names, and `_apikey`, `_authorization`, `_credential` and
   `_client_key` join the credential suffixes.
-  `signing_key`, `bearer`, `dsn` and `connection_string` join the credential names, matching what Pantheon's log sanitizer redacts.
+  `signing_key`, `bearer`, `dsn` and `connection_string` join the credential names, matching what the platform's log sanitizer redacts.
 - **Breaking: shared call helpers move to `zamp_sdk.decorated_calls`.** `zamp_sdk.evals.utils.arguments.arguments_to_trace` is
   now `zamp_sdk.decorated_calls.utils.arguments_without_credentials`; `zamp_sdk.constants` is now `zamp_sdk.decorated_calls.constants`.
 - **Breaking: the mock and eval call helpers are removed, renamed or moved.** Moved with the same name, from
@@ -203,7 +205,7 @@
 - **`LoggingConfig` — one object that says how a run logs, carried with the run.** It holds the
   level, whether the script's own lines are shown at all, and whether the SDK logs action calls.
   A host binds it with `bind_logging_config()`; the code executor does so from its workflow
-  input, so pantheon, the executor and the authored code all agree without anyone reading
+  input, so the platform, the executor and the authored code all agree without anyone reading
   ambient state.
   - That matters inside a workflow: an emit there is a recorded command, so a setting read from
     the environment could differ between the first execution and a replay and fail the run.

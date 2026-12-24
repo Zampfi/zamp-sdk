@@ -158,7 +158,7 @@ func TestWithoutARunKeyProgressIsInMemoryAndSaysSo(t *testing.T) {
 	if got := files(t, dir); len(got) != 0 {
 		t.Errorf("files %v", got)
 	}
-	if want := "Checkpoint has no run key (ZAMP_RERUN_CHAIN_ID / ZAMP_TOOL_CALL_ID unset, no key=); progress will not be resumed if the script is re-run"; !strings.Contains(log.String(), want) {
+	if want := "Checkpoint has no run key (ZAMP_RERUN_CHAIN_ID / ZAMP_TOOL_CALL_ID unset, no key=); progress will not be resumed if the script is re-run"; !strings.Contains(log.String(), want) || !strings.Contains(log.String(), " sdk_version=") {
 		t.Errorf("log %s", log.String())
 	}
 }

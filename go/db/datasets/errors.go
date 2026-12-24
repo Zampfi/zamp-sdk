@@ -1,12 +1,16 @@
 package datasets
 
 import (
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
 )
+
+// ErrTxDone is what Commit returns, in an *AgentDbError, for a transaction that was already sent.
+var ErrTxDone = errors.New("the transaction was already sent: start a new one with Transaction")
 
 // AgentDbError is a failed database operation (the Python SDK's AgentDbError).
 //
@@ -19,7 +23,7 @@ type AgentDbError struct {
 	StatementIndex int // -1 when the platform named no statement
 	ActionId       string
 	ActionStatus   actionexecutor.ActionStatus
-	Err            error // the platform call's error (a *actionexecutor.HttpClientError), when there was one
+	Err            error // the platform call's error (a *actionexecutor.HttpClientError), when there was one, or ErrTxDone
 }
 
 // Error reads like the Python SDK's: "<message> [sqlstate=XXXXX] [statement N]".
@@ -40,7 +44,7 @@ func (e *AgentDbError) Error() string {
 }
 
 // Unwrap gives the platform call's error (e.g. an *actionexecutor.HttpClientError with the HTTP
-// status of a 429).
+// status of a 429), so errors.Is tells at which stage the call failed (actionexecutor.ErrRequestFailed).
 func (e *AgentDbError) Unwrap() error { return e.Err }
 
 // Cross-repo contract with the platform, which writes

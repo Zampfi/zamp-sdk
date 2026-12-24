@@ -1,6 +1,6 @@
 // Package actionexecutor runs platform actions on Zamp: the Go counterpart of the Python SDK's
 // zamp_sdk.action_executor, on the API route (the ActionsHub and gateway routes exist only inside
-// Pantheon's Python workers).
+// the platform's Python workers).
 //
 //	var out struct{ Rows []map[string]any `json:"rows"` }
 //	err := actionexecutor.Execute(ctx, "some_action", params, &out,
@@ -21,13 +21,20 @@
 //     process with code 43; the platform runs the program again once approved.
 //   - With automatic action logs on (ZAMP_AUTO_ACTION_LOGS, logging.ConfigureAutoActionLogs, or
 //     LogAction for one call), the call is shown as a block in the agent's live message.
+//
+// A failed call is an *HttpClientError, and matches exactly one of ErrValidation, ErrMissingConfig,
+// ErrRequestFailed, ErrInvalidResponse, ErrActionFailed and ErrActionTimeout:
+//
+//	if errors.Is(err, actionexecutor.ErrActionFailed) { ... } // it ran, and ended in failure
+//
+// Two errors are not failed calls and match none of the six: the context's own, when the caller's
+// context ended the call, and that of a result that does not fit out (the action has succeeded).
 package actionexecutor
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"time"
 
@@ -75,8 +82,29 @@ type SdkConfig = core.SdkConfig
 
 // HttpClientError is a failed call. Kind names the exception class the Python SDK raises
 // (HttpClientError, RuntimeError, TimeoutError, KeyError, ValueError) and Message is its text: Go
-// has this one error type for all of them.
+// has this one error type for all of them. errors.Is with ErrValidation and the five after it tells
+// at which stage the call failed.
 type HttpClientError = core.HttpClientError
+
+// The stages at which a call fails. Every HttpClientError that the SDK returns matches exactly one of
+// them with errors.Is.
+var (
+	// ErrValidation: invalid input, such as params that are not an object. Nothing was sent.
+	ErrValidation = core.ErrValidation
+	// ErrMissingConfig: there is no base URL or no token. Nothing was sent.
+	ErrMissingConfig = core.ErrMissingConfig
+	// ErrRequestFailed: the HTTP request failed: a status that is not 2xx (StatusCode has it), a
+	// network error, or no answer in the time the SDK gives one request.
+	ErrRequestFailed = core.ErrRequestFailed
+	// ErrInvalidResponse: an answer the SDK cannot use: not JSON, too large, without an id or a
+	// status, with a status the SDK does not know, or asking for an approval without naming it.
+	ErrInvalidResponse = core.ErrInvalidResponse
+	// ErrActionFailed: the action ran and ended in failure.
+	ErrActionFailed = core.ErrActionFailed
+	// ErrActionTimeout: the SDK stopped waiting for a durable action that is still running at the
+	// platform (ActionId names it).
+	ErrActionTimeout = core.ErrActionTimeout
+)
 
 // Kinds of an HttpClientError.
 const (
@@ -137,7 +165,7 @@ func LogAction(log bool) Option { return func(o *options) { o.logAction = &log }
 func Execute(ctx context.Context, actionName string, params any, out any, opts ...Option) error {
 	if rv := reflect.ValueOf(out); out != nil && (rv.Kind() != reflect.Pointer || rv.IsNil()) {
 		// Refused before the call: found after it, the action would have run for nothing.
-		return &HttpClientError{Kind: KindValueError, Message: fmt.Sprintf("out must be a pointer to fill, or nil to drop the result, not %T", out)}
+		return core.InvalidInput("out must be a pointer to fill, or nil to drop the result, not %T", out)
 	}
 	_, err := execute(ctx, actionName, params, out, opts)
 	return err
@@ -154,20 +182,20 @@ func execute(ctx context.Context, actionName string, params, out any, opts []Opt
 		opt(&o)
 	}
 	if o.stcSet && o.startToClose <= 0 {
-		return nil, &HttpClientError{Kind: KindValueError, Message: "action_start_to_close_timeout must be positive"}
+		return nil, core.InvalidInput("action_start_to_close_timeout must be positive")
 	}
 	switch o.executionMode {
 	case ExecutionModeSync, ExecutionModeAsync, ExecutionModeDurable, ExecutionModeInline:
 	default:
 		// A misspelt mode would otherwise run durably without a word (Python refuses it too).
-		return nil, &HttpClientError{Kind: KindValueError, Message: fmt.Sprintf("execution_mode must be SYNC, ASYNC, DURABLE or INLINE, not %q", string(o.executionMode))}
+		return nil, core.InvalidInput("execution_mode must be SYNC, ASYNC, DURABLE or INLINE, not %q", string(o.executionMode))
 	}
 	if err := core.CheckHost(ctx); err != nil {
 		return nil, err
 	}
 	paramsJSON, err := pyjson.Marshal(params)
 	if err != nil {
-		return nil, fmt.Errorf("encoding the params of %s: %w", actionName, err)
+		return nil, core.InvalidInput("encoding the params of %s: %w", actionName, err)
 	}
 	if pyjson.IsNull(paramsJSON) {
 		paramsJSON = json.RawMessage("{}")
@@ -175,7 +203,7 @@ func execute(ctx context.Context, actionName string, params, out any, opts []Opt
 	if !bytes.HasPrefix(paramsJSON, []byte("{")) {
 		// Marshal wrote valid JSON, so its first byte says what it is. Python takes a dict and
 		// nothing else; the platform's request model does too.
-		return nil, &HttpClientError{Kind: KindValueError, Message: fmt.Sprintf("params must be a JSON object (a struct or a map), or nil for none, not %T", params)}
+		return nil, core.InvalidInput("params must be a JSON object (a struct or a map), or nil for none, not %T", params)
 	}
 	cfg, err := core.ResolveConfig(ctx, o.baseURL, o.authToken)
 	if err != nil {

@@ -78,8 +78,8 @@ func HTTPError(status int, message string) Reply {
 	return Reply{HTTPStatus: status, Body: map[string]any{"message": message}}
 }
 
-// Pantheon is the stub server.
-type Pantheon struct {
+// Platform is the stub platform.
+type Platform struct {
 	Server *httptest.Server
 	// Env is the run environment the stub's contexts expose (ZAMP_* variables). ZAMP_BASE_URL
 	// and ZAMP_AUTH_TOKEN are set to the server and Token.
@@ -100,15 +100,15 @@ type pendingCall struct {
 }
 
 // New starts a stub, closed when the test ends.
-func New(t testing.TB) *Pantheon {
+func New(t testing.TB) *Platform {
 	p := Start()
 	t.Cleanup(p.Close)
 	return p
 }
 
 // Start starts a stub outside a test (a demo, a local run); Close stops it.
-func Start() *Pantheon {
-	p := &Pantheon{handlers: map[string]Handler{}, pending: map[string]pendingCall{}, Env: map[string]string{}}
+func Start() *Platform {
+	p := &Platform{handlers: map[string]Handler{}, pending: map[string]pendingCall{}, Env: map[string]string{}}
 	p.Server = httptest.NewServer(http.HandlerFunc(p.serve))
 	p.Env[zampcontext.EnvBaseUrl] = p.Server.URL
 	p.Env[zampcontext.EnvAuthToken] = Token
@@ -117,32 +117,32 @@ func Start() *Pantheon {
 }
 
 // Close stops the stub and restores the SDK's waits.
-func (p *Pantheon) Close() {
+func (p *Platform) Close() {
 	p.restoreSleep()
 	p.Server.Close()
 }
 
 // Handle sets the handler of one action.
-func (p *Pantheon) Handle(action string, h Handler) {
+func (p *Platform) Handle(action string, h Handler) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.handlers[action] = h
 }
 
 // Context returns ctx whose SDK calls read p.Env as the run environment.
-func (p *Pantheon) Context(ctx context.Context) context.Context {
+func (p *Platform) Context(ctx context.Context) context.Context {
 	return zampcontext.WithEnv(ctx, func(k string) string { p.mu.Lock(); defer p.mu.Unlock(); return p.Env[k] })
 }
 
 // Requests is every request received so far.
-func (p *Pantheon) Requests() []Request {
+func (p *Platform) Requests() []Request {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]Request(nil), p.requests...)
 }
 
 // Calls is the action names called (POSTs only), in order.
-func (p *Pantheon) Calls() []string {
+func (p *Platform) Calls() []string {
 	var out []string
 	for _, r := range p.Requests() {
 		if r.Method == http.MethodPost {
@@ -153,7 +153,7 @@ func (p *Pantheon) Calls() []string {
 }
 
 // Last is the last POST of action (ok false when there is none).
-func (p *Pantheon) Last(action string) (Request, bool) {
+func (p *Platform) Last(action string) (Request, bool) {
 	reqs := p.Requests()
 	for i := len(reqs) - 1; i >= 0; i-- {
 		if reqs[i].Method == http.MethodPost && reqs[i].Action == action {
@@ -163,7 +163,7 @@ func (p *Pantheon) Last(action string) (Request, bool) {
 	return Request{}, false
 }
 
-func (p *Pantheon) serve(w http.ResponseWriter, r *http.Request) {
+func (p *Platform) serve(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	req := Request{Method: r.Method, Path: r.URL.Path, Header: r.Header.Clone(), Raw: raw}
 	if len(raw) > 0 {
@@ -219,7 +219,7 @@ func (p *Pantheon) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (p *Pantheon) record(r Request) {
+func (p *Platform) record(r Request) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.requests = append(p.requests, r)

@@ -24,6 +24,7 @@ differences a caller can meet are listed in `go/README.md`.
 | Retry policy sent with every call | + | + |
 | Explicit base URL and token | + | + |
 | A failed call: the error's kind and text, the action statuses | + | + |
+| The stage at which a call failed, with `errors.Is` | N/A | + |
 | ActionsHub and gateway routes of an action call | + | N/A |
 
 ### Run context
@@ -118,16 +119,17 @@ is the `-` of the matrix; any other reason is its `N/A`.
 | Retry policy sent with every call | `RetryPolicy` | `actionexecutor.RetryPolicy`, `actionexecutor.RetryPolicyDefault`, `actionexecutor.ActionRetryPolicy` | both |
 | Explicit base URL and token (per-call options in both; the model is not a parameter) | `SdkConfig` | `actionexecutor.SdkConfig`, `actionexecutor.BaseUrl`, `actionexecutor.AuthToken` | both |
 | A failed call: the error's kind and text, the action statuses | `action_executor.utils.HttpClientError`, `action_executor.constants.ActionStatus` | `actionexecutor.HttpClientError`, `actionexecutor.KindHttpClientError`, `actionexecutor.KindRuntimeError`, `actionexecutor.KindTimeoutError`, `actionexecutor.KindKeyError`, `actionexecutor.KindValueError`, `actionexecutor.ActionStatus`, `actionexecutor.ActionStatusRunning`, `actionexecutor.ActionStatusCompleted`, `actionexecutor.ActionStatusFailed`, `actionexecutor.ActionStatusCanceled`, `actionexecutor.ActionStatusTerminated`, `actionexecutor.ActionStatusTimedOut`, `actionexecutor.ActionStatusApprovalRequired` | both |
-| ActionsHub and gateway routes of an action call | `action_executor.routing.resolve_route` | | Python only: they dispatch in-process through an ActionsHub, which runs inside Pantheon's Python workers |
+| The stage at which a call failed, with `errors.Is` | | `actionexecutor.ErrValidation`, `actionexecutor.ErrMissingConfig`, `actionexecutor.ErrRequestFailed`, `actionexecutor.ErrInvalidResponse`, `actionexecutor.ErrActionFailed`, `actionexecutor.ErrActionTimeout` | Go only: Python tells these apart by exception class |
+| ActionsHub and gateway routes of an action call | `action_executor.routing.resolve_route` | | Python only: they dispatch in-process through an ActionsHub, which runs inside the platform's Python workers |
 
 ### Run context
 
 | Feature | Python | Go | Status |
 |---|---|---|---|
 | Channel context read from the run environment | `ChannelContext`, `context.ChannelContext`, `ChannelType`, `context.ChannelType`, `ToolExecutionMode`, `context.ToolExecutionMode`, `context.resolve_channel_context`, `context.resolve_context` | `zampcontext.ChannelContext`, `zampcontext.ChannelType`, `zampcontext.ChannelTypeConversation`, `zampcontext.ChannelTypeTask`, `zampcontext.ToolExecutionMode`, `zampcontext.ToolExecutionModeSync`, `zampcontext.ToolExecutionModeAsync`, `zampcontext.ResolveChannelContext`, `zampcontext.ResolveContext` | both |
-| Channel context bound in-process | `bind_channel_context`, `clear_channel_context`, `current_channel_context`, `context.bind_channel_context`, `context.clear_channel_context`, `context.current_channel_context` | | Python only: an ActionsHub workflow binds it, inside Pantheon's Python workers; on the API host, the only Go host, a bound value is never read |
+| Channel context bound in-process | `bind_channel_context`, `clear_channel_context`, `current_channel_context`, `context.bind_channel_context`, `context.clear_channel_context`, `context.current_channel_context` | | Python only: an ActionsHub workflow binds it, inside the platform's Python workers; on the API host, the only Go host, a bound value is never read |
 | Environment variable names | `context.ENV_BASE_URL`, `context.ENV_AUTH_TOKEN`, `context.ENV_CHANNEL_TYPE`, `context.ENV_CHANNEL_ID`, `context.ENV_STREAMING_ID`, `context.ENV_MESSAGE_ID`, `context.ENV_TOOL_CALL_ID`, `context.ENV_RERUN_CHAIN_ID`, `context.ENV_RUN_ID`, `context.ENV_TOOL_EXECUTION_MODE`, `context.ENV_EXECUTION_HOST`, `context.ENV_BRANCH_ID`, `context.ENV_DB_BRANCH_MODE`, `context.ENV_ENVIRONMENT`, `context.ENV_EVAL_TRIAL_ID`, `context.ENV_MOCK_CASE_ID`, `context.ENV_LOG_LEVEL`, `context.ENV_LOG_ENABLED`, `context.ENV_AUTO_ACTION_LOGS` | `zampcontext.EnvBaseUrl`, `zampcontext.EnvAuthToken`, `zampcontext.EnvChannelType`, `zampcontext.EnvChannelId`, `zampcontext.EnvStreamingId`, `zampcontext.EnvMessageId`, `zampcontext.EnvToolCallId`, `zampcontext.EnvRerunChainId`, `zampcontext.EnvRunId`, `zampcontext.EnvToolExecutionMode`, `zampcontext.EnvExecutionHost`, `zampcontext.EnvBranchId`, `zampcontext.EnvDbBranchMode`, `zampcontext.EnvEnvironment`, `zampcontext.EnvEvalTrialId`, `zampcontext.EnvMockCaseId`, `zampcontext.EnvLogLevel`, `zampcontext.EnvLogEnabled`, `zampcontext.EnvAutoActionLogs` | both |
-| Execution host (Go refuses actions_hub: that host is Pantheon's Python worker) | `context.ExecutionHost`, `context.current_execution_host` | `zampcontext.ExecutionHost`, `zampcontext.ExecutionHostApi`, `zampcontext.ExecutionHostActionsHub`, `zampcontext.CurrentExecutionHost` | both |
+| Execution host (Go refuses actions_hub: that host is the platform's Python worker) | `context.ExecutionHost`, `context.current_execution_host` | `zampcontext.ExecutionHost`, `zampcontext.ExecutionHostApi`, `zampcontext.ExecutionHostActionsHub`, `zampcontext.CurrentExecutionHost` | both |
 | The run's branch, eval trial and mock case | `context.current_branch_context`, `context.current_eval_trial_id`, `context.current_mock_case_id` | `zampcontext.CurrentBranchContext`, `zampcontext.CurrentEvalTrialId`, `zampcontext.CurrentMockCaseId` | both |
 | The run environment carried on a context.Context | | `zampcontext.WithEnv`, `zampcontext.Env`, `zampcontext.Getenv` | Go only: Python reads os.environ; Go reads it through the context so a test or a program hosting several runs can supply it |
 
@@ -136,7 +138,7 @@ is the `-` of the matrix; any other reason is its `N/A`.
 | Feature | Python | Go | Status |
 |---|---|---|---|
 | Run one statement (Go: a squirrel statement, or SQL text with $n arguments where squirrel has no builder; Python: SQLAlchemy) | `datasets`, `db.datasets`, `db.datasets.execute` | `datasets.Execute`, `datasets.Stmt`, `datasets.S`, `datasets.Row`, `datasets.Option`, `datasets.ExpectedRows`, `datasets.MaxResultRows`, `datasets.ExecutionMode`, `datasets.Statement` | both |
-| Several statements in one transaction (Go: Add then Commit; Python: async with) | `db.datasets.transaction` | `datasets.Transaction`, `datasets.Tx`, `datasets.Result` | both |
+| Several statements in one transaction (Go: Add, then one Commit; Python: async with) | `db.datasets.transaction` | `datasets.Transaction`, `datasets.Tx`, `datasets.Result`, `datasets.ErrTxDone` | both |
 | Read in pages with a keyset cursor | `db.datasets.stream` | `datasets.Stream`, `datasets.PageSize`, `datasets.Key` | both |
 | Describe (Go: a Dataset; Python: a sqlalchemy.Table) | `db.datasets.table`, `db.datasets.tables` | `datasets.Table`, `datasets.Tables`, `datasets.Dataset`, `datasets.Column` | both |
 | Create and drop (Go: DDL text; Python: a sqlalchemy.Table) | `db.datasets.create`, `db.datasets.drop` | `datasets.Create`, `datasets.IfExists`, `datasets.Drop` | both |
@@ -153,7 +155,7 @@ is the `-` of the matrix; any other reason is its `N/A`.
 | Tool-use and tool-result blocks | `emit_tool_use`, `emit_tool_result`, `logging.emit_tool_use`, `logging.emit_tool_result` | `logging.EmitToolUse`, `logging.ToolUseOption`, `logging.DisplayTitle`, `logging.Input`, `logging.Id`, `logging.EmitToolResult`, `logging.ToolResultOption`, `logging.Name` | both |
 | Log levels | `LogLevel`, `logging.LogLevel` | `logging.LogLevel`, `logging.LogLevelDebug`, `logging.LogLevelInfo`, `logging.LogLevelError`, `logging.LogLevel.Severity` | both |
 | Log control (Go: the rules are on the context.Context; Python: in a context variable) | `LoggingConfig`, `logging.LoggingConfig`, `bind_logging_config`, `logging.bind_logging_config`, `configure_logging`, `logging.configure_logging`, `configure_auto_action_logs`, `logging.configure_auto_action_logs`, `logging.log_control.current_logging_config` | `logging.LoggingConfig`, `logging.NewLoggingConfig`, `logging.BindLoggingConfig`, `logging.ConfigureLogging`, `logging.ConfigureOption`, `logging.Enabled`, `logging.ConfigureAutoActionLogs`, `logging.CurrentLoggingConfig` | both |
-| Step capture for the host's log file | `start_log_capture`, `drain_log_capture`, `logging.start_log_capture`, `logging.drain_log_capture`, `capture.start_log_capture`, `capture.drain_log_capture`, `capture.capture_active`, `capture.capture_step` | | Python only: the ActionsHub host drains it, inside Pantheon's Python workers; on the API host nothing does |
+| Step capture for the host's log file | `start_log_capture`, `drain_log_capture`, `logging.start_log_capture`, `logging.drain_log_capture`, `capture.start_log_capture`, `capture.drain_log_capture`, `capture.capture_active`, `capture.capture_step` | | Python only: the ActionsHub host drains it, inside the platform's Python workers; on the API host nothing does |
 
 ### Asking a person
 
@@ -183,6 +185,6 @@ is the `-` of the matrix; any other reason is its `N/A`.
 | Feature | Python | Go | Status |
 |---|---|---|---|
 | SDK version | `version.__version__` | `zamp.Version` | both |
-| Temporal workflow and activity base classes | `BaseActivity`, `BaseWorkflow`, `workflows.BaseActivity`, `workflows.BaseWorkflow` | | Python only: they run inside Pantheon's Python workers |
-| The SDK's own logger | `logger.get_logger` | | Python only: a structlog factory; Go's logging, userinput and checkpoint write to log/slog's default logger |
-| A stub platform for tests | | `ztest.New`, `ztest.Start`, `ztest.Pantheon.Close`, `ztest.Pantheon`, `ztest.Handler`, `ztest.Request`, `ztest.Reply`, `ztest.OK`, `ztest.Failed`, `ztest.HTTPError`, `ztest.Token`, `ztest.CaptureExit`, `ztest.Exit` | Go only: Python tests patch ActionExecutor.execute with unittest.mock |
+| Temporal workflow and activity base classes | `BaseActivity`, `BaseWorkflow`, `workflows.BaseActivity`, `workflows.BaseWorkflow` | | Python only: they run inside the platform's Python workers |
+| The SDK's own logger | `logger.get_logger` | | Python only: a structlog factory; Go's logging, userinput and checkpoint write to log/slog's default logger, with the same sdk_version on each line |
+| A stub platform for tests | | `ztest.New`, `ztest.Start`, `ztest.Platform.Close`, `ztest.Platform`, `ztest.Handler`, `ztest.Request`, `ztest.Reply`, `ztest.OK`, `ztest.Failed`, `ztest.HTTPError`, `ztest.Token`, `ztest.CaptureExit`, `ztest.Exit` | Go only: Python tests patch ActionExecutor.execute with unittest.mock |

@@ -10,19 +10,20 @@ import (
 	"strings"
 	"testing"
 
+	zamp "github.com/Zampfi/zamp-sdk/go/v2"
 	"github.com/Zampfi/zamp-sdk/go/v2/logging"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 	"github.com/Zampfi/zamp-sdk/go/v2/ztest"
 )
 
 // platform is a stub that takes every block, and the context of a run on it.
-func platform(t *testing.T) (*ztest.Pantheon, context.Context) {
+func platform(t *testing.T) (*ztest.Platform, context.Context) {
 	p := ztest.New(t)
 	p.Handle("emit_log", func(ztest.Request) ztest.Reply { return ztest.OK("shown") })
 	return p, p.Context(context.Background())
 }
 
-func lastBlock(t *testing.T, p *ztest.Pantheon) map[string]any {
+func lastBlock(t *testing.T, p *ztest.Platform) map[string]any {
 	t.Helper()
 	sent, ok := p.Last("emit_log")
 	if !ok {
@@ -31,15 +32,19 @@ func lastBlock(t *testing.T, p *ztest.Pantheon) map[string]any {
 	return sent.Params["block"].(map[string]any)
 }
 
-// printed collects what goes to log/slog's default logger, down to its debug lines.
+// printed collects what goes to log/slog's default logger, down to its debug lines. The SDK's version
+// reads V.
 func printed(t *testing.T) *bytes.Buffer {
 	var out bytes.Buffer
 	previous := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	slog.SetDefault(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug,
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-			if a.Key == slog.TimeKey {
+			switch {
+			case a.Key == slog.TimeKey:
 				return slog.Attr{}
+			case a.Key == "sdk_version" && a.Value.String() == zamp.Version():
+				return slog.String(a.Key, "V")
 			}
 			return a
 		}})))
@@ -60,8 +65,8 @@ func TestAShownLineIsPrintedAndAHiddenOneIsNot(t *testing.T) {
 		ctx  context.Context
 		want string
 	}{
-		"default": {ctx, "level=INFO msg=emit_text content=a\nlevel=INFO msg=emit_info content=b\nlevel=WARN msg=emit_error content=d\n"},
-		"debug":   {debug, "level=INFO msg=emit_text content=a\nlevel=INFO msg=emit_info content=b\nlevel=DEBUG msg=emit_debug content=c\nlevel=WARN msg=emit_error content=d\n"},
+		"default": {ctx, "level=INFO msg=emit_text sdk_version=V content=a\nlevel=INFO msg=emit_info sdk_version=V content=b\nlevel=WARN msg=emit_error sdk_version=V content=d\n"},
+		"debug":   {debug, "level=INFO msg=emit_text sdk_version=V content=a\nlevel=INFO msg=emit_info sdk_version=V content=b\nlevel=DEBUG msg=emit_debug sdk_version=V content=c\nlevel=WARN msg=emit_error sdk_version=V content=d\n"},
 		"silent":  {silent, ""},
 	} {
 		out := printed(t)
@@ -87,7 +92,7 @@ func TestAFailedEmitIsPrintedAndNothingAboutToolBlocksIs(t *testing.T) {
 	if got := logging.EmitToolUse(ctx, "pay", logging.Id("mine")); got != "mine" {
 		t.Errorf("id %q", got)
 	}
-	if out.String() != "level=WARN msg=\"emit_log failed\" error=down\n" {
+	if out.String() != "level=WARN msg=\"emit_log failed\" sdk_version=V error=down\n" {
 		t.Errorf("printed %s", out)
 	}
 }
@@ -132,7 +137,7 @@ func TestInputThatJSONCannotHoldIsNotSent(t *testing.T) {
 	p, ctx := platform(t)
 	out := printed(t)
 	id := logging.EmitToolUse(ctx, "pay", logging.Input(map[string]any{"f": func() {}}))
-	if !strings.HasPrefix(id, "emit_") || len(p.Calls()) != 0 || !strings.Contains(out.String(), "encoding the input of pay: json: unsupported type: func()") {
+	if !strings.HasPrefix(id, "emit_") || len(p.Calls()) != 0 || !strings.Contains(out.String(), "sdk_version=V error=\"encoding the input of pay: json: unsupported type: func()") {
 		t.Errorf("id %q, calls %v, printed %s", id, p.Calls(), out)
 	}
 }

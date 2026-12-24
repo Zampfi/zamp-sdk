@@ -26,8 +26,8 @@ import (
 // Everything else travels as its JSON value. Pass jsonb values as a JSON string (what
 // SQLAlchemy's JSON bind processor sends), e.g. string(json.Marshal(v)).
 //
-// Inside a list or a map, bytes and durations have no wire form: JSON would carry base64 and
-// nanoseconds, which Postgres reads as other values. That is an error, as it is in Python.
+// Inside a list, a map or a struct, bytes and durations have no wire form: JSON would carry base64
+// and nanoseconds, which Postgres reads as other values. That is an error, as it is in Python.
 func toWire(v any) (any, error) {
 	switch x := v.(type) {
 	case nil:
@@ -71,13 +71,13 @@ func toWire(v any) (any, error) {
 				return toWire(rv.Elem().Interface())
 			}
 		}
-	case reflect.Slice, reflect.Array, reflect.Map:
+	case reflect.Slice:
 		if binary(rv.Type()) {
 			return `\x` + hex.EncodeToString(rv.Bytes()), nil
 		}
-		if holdsBinary(rv, 0) {
-			return nil, errors.New("holds a []byte or a time.Duration inside a list or a map, which has no wire form: pass each as its own argument, or as text with a cast in the SQL")
-		}
+	}
+	if holdsBinary(rv, map[visit]bool{}) {
+		return nil, errors.New("holds a []byte or a time.Duration inside a list, a map or a struct, which has no wire form: pass each as its own argument, or as text with a cast in the SQL")
 	}
 	return v, nil
 }
@@ -88,51 +88,81 @@ var (
 	textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
 )
 
-// binary: t is a duration or a byte slice that JSON would write in a form Postgres misreads.
-func binary(t reflect.Type) bool {
-	if t.Implements(jsonMarshalerType) || t.Implements(textMarshalerType) {
-		return false
-	}
-	return t == durationType || (t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8)
+// writesItself: a value of type t says how it is written as JSON.
+func writesItself(t reflect.Type) bool {
+	return t.Implements(jsonMarshalerType) || t.Implements(textMarshalerType)
 }
 
-// holdsBinary looks for a binary value below rv, a list or a map. It stops at a depth no real
-// argument has: a value that holds itself is left to the JSON encoder, which reports it.
-func holdsBinary(rv reflect.Value, depth int) bool {
-	if depth > 64 {
-		return false
-	}
-	for rv.Kind() == reflect.Interface || rv.Kind() == reflect.Pointer {
-		if rv.IsNil() {
+// binary: t is a duration or a byte slice that JSON would write in a form Postgres misreads.
+func binary(t reflect.Type) bool {
+	return !writesItself(t) && (t == durationType || (t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8))
+}
+
+// visit is a pointer, map or slice that holdsBinary has gone into.
+type visit struct {
+	typ reflect.Type
+	at  uintptr
+	len int
+}
+
+// holdsBinary looks for a binary value in what JSON writes of rv. It goes into nothing twice, so a
+// value that holds itself ends here and is left to the JSON encoder, which reports it.
+func holdsBinary(rv reflect.Value, seen map[visit]bool) bool {
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return false // what a nil pointer or interface holds
+	case reflect.Pointer, reflect.Map, reflect.Slice:
+		v := visit{typ: rv.Type(), at: rv.Pointer()}
+		if rv.Kind() == reflect.Slice {
+			v.len = rv.Len()
+		}
+		if seen[v] {
 			return false
 		}
-		rv = rv.Elem()
+		seen[v] = true
+	}
+	// encoding/json also asks the pointer to a value it can take the address of.
+	if writesItself(rv.Type()) || rv.CanAddr() && writesItself(reflect.PointerTo(rv.Type())) {
+		return false
 	}
 	if binary(rv.Type()) {
 		return true
 	}
 	switch rv.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		return holdsBinary(rv.Elem(), seen)
 	case reflect.Slice, reflect.Array:
 		switch elem := rv.Type().Elem(); elem.Kind() {
-		case reflect.Interface, reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		case reflect.Interface, reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map, reflect.Struct:
 		default:
 			if elem != durationType {
 				return false // a list of plain values holds none
 			}
 		}
 		for i := 0; i < rv.Len(); i++ {
-			if holdsBinary(rv.Index(i), depth+1) {
+			if holdsBinary(rv.Index(i), seen) {
 				return true
 			}
 		}
 	case reflect.Map:
 		for it := rv.MapRange(); it.Next(); {
-			if holdsBinary(it.Value(), depth+1) {
+			if holdsBinary(it.Value(), seen) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := 0; i < rv.NumField(); i++ {
+			if isWritten(rv.Type().Field(i)) && holdsBinary(rv.Field(i), seen) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// isWritten: JSON writes the field, or the exported fields of a struct embedded there.
+func isWritten(field reflect.StructField) bool {
+	return field.Tag.Get("json") != "-" && (field.IsExported() || field.Anonymous)
 }
 
 // isoformat matches Python's datetime.isoformat() for an aware datetime: microseconds only when

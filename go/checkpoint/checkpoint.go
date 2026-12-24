@@ -41,12 +41,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/logger"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/proc"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
@@ -82,7 +82,7 @@ func NewCheckpoint(ctx context.Context, opts ...Option) (*Checkpoint, error) {
 	}
 	key := runKey(o.key, zampcontext.Env(ctx))
 	if key == "" {
-		slog.WarnContext(ctx, fmt.Sprintf("Checkpoint has no run key (%s / %s unset, no key=); progress will not be resumed if the script is re-run",
+		logger.Default().WarnContext(ctx, fmt.Sprintf("Checkpoint has no run key (%s / %s unset, no key=); progress will not be resumed if the script is re-run",
 			zampcontext.EnvRerunChainId, zampcontext.EnvToolCallId))
 		return &Checkpoint{mu: &sync.Mutex{}}, nil
 	}

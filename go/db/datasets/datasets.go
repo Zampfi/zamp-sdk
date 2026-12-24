@@ -12,7 +12,7 @@
 // INLINE unless the call says otherwise, and every failure an *AgentDbError. Two things are not
 // failures of the database call and come back as they are: the caller's own cancellation or
 // deadline (errors.Is context.Canceled / context.DeadlineExceeded), and a DURABLE call still
-// running when the poll window ends (an *actionexecutor.HttpClientError of KindTimeoutError).
+// running when the poll window ends (errors.Is actionexecutor.ErrActionTimeout).
 package datasets
 
 import (
@@ -65,6 +65,8 @@ func S(sql string, args ...any) Stmt { return Stmt{SQL: sql, Args: args} }
 // ToSql makes a Stmt a Statement: its text and arguments as they are.
 func (st Stmt) ToSql() (string, []any, error) { return st.SQL, st.Args, nil }
 
+var squirrelPackage = reflect.TypeOf(sq.Eq{}).PkgPath()
+
 // render gives a statement's SQL text and arguments. A squirrel statement gets Postgres
 // placeholders here, on the outermost statement, so the numbers stay right with subqueries inside
 // (squirrel's default "?" is not Postgres). Anything else is taken as it is.
@@ -77,6 +79,7 @@ func render(st Statement) (Stmt, error) {
 			st = pointee
 		}
 	}
+	isExpression := false // a squirrel value that takes no placeholder setting, such as sq.Expr
 	switch q := st.(type) {
 	case nil:
 		return Stmt{}, &AgentDbError{Message: "no statement was given", StatementIndex: -1}
@@ -88,8 +91,13 @@ func render(st Statement) (Stmt, error) {
 		st = q.PlaceholderFormat(sq.Dollar)
 	case sq.DeleteBuilder:
 		st = q.PlaceholderFormat(sq.Dollar)
+	default:
+		isExpression = reflect.TypeOf(st).PkgPath() == squirrelPackage
 	}
 	sql, args, err := st.ToSql()
+	if err == nil && isExpression {
+		sql, err = sq.Dollar.ReplacePlaceholders(sql)
+	}
 	if err != nil {
 		return Stmt{}, &AgentDbError{Message: "the statement could not be built: " + err.Error(), StatementIndex: -1, Err: err}
 	}
@@ -202,11 +210,13 @@ func Execute(ctx context.Context, st Statement, opts ...Option) ([]Row, error) {
 	return resp.Results[0].Rows, nil
 }
 
-// Tx buffers statements and ships them as one transaction: every Add lands together or not at all.
+// Tx buffers statements and ships them as one transaction, once: every Add lands together or not at
+// all. It is not for use by several goroutines at the same time.
 type Tx struct {
 	opts       options
 	statements []wireStmt
 	err        error // a misuse seen by Transaction or Add; Commit returns it and sends nothing
+	sent       bool  // the statements went out, or may have
 	// Results answer the statements in Add order, after Commit.
 	Results []Result
 }
@@ -224,7 +234,8 @@ func Transaction(opts ...Option) *Tx {
 
 // Add buffers one statement and returns its index in Results. Nothing runs until Commit. It reads
 // the ExpectedRows option; the others belong to Transaction. A statement that cannot be built, or
-// an argument that cannot be sent, makes Commit fail and send nothing.
+// an argument that cannot be sent, makes Commit fail and send nothing. So does an Add after the
+// transaction was sent: Commit then returns ErrTxDone.
 func (tx *Tx) Add(st Statement, opts ...Option) int {
 	ws, err := toWireStmt(st, apply(opts).expectedRows)
 	if err != nil && tx.err == nil {
@@ -237,15 +248,26 @@ func (tx *Tx) Add(st Statement, opts ...Option) int {
 // Commit sends the buffered statements as one transaction; with none it sends nothing. Do not
 // call it when the code that built the transaction failed: a half-built body would commit an
 // intent nobody stated.
+//
+// A transaction is for one Commit. After one that sent it, whatever the answer was and also when none
+// came, another sends nothing and returns ErrTxDone. When no answer came (a timeout, a lost
+// connection, the end of ctx) the statements may have been committed: look before you put them in a
+// new transaction.
 func (tx *Tx) Commit(ctx context.Context) error {
+	if tx.sent {
+		return &AgentDbError{Message: ErrTxDone.Error(), StatementIndex: -1, Err: ErrTxDone}
+	}
 	if tx.err != nil {
 		return tx.err
 	}
 	if len(tx.statements) == 0 {
 		return nil
 	}
+	tx.sent = true
 	raw, err := call(ctx, ActionExecuteSql, executeParams{Statements: tx.statements, MaxResultRows: tx.opts.maxResultRows}, tx.opts.executionMode)
 	if err != nil {
+		// These two alone say that nothing went out.
+		tx.sent = !errors.Is(err, actionexecutor.ErrValidation) && !errors.Is(err, actionexecutor.ErrMissingConfig)
 		return err
 	}
 	var resp struct {

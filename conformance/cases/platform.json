@@ -452,7 +452,7 @@
    }
   },
   {
-   "name": "terminal_with_a_null_error_reads_None",
+   "name": "terminal_with_a_null_error_reads_no_reason_given",
    "call": {
     "kind": "action",
     "action": "slow",
@@ -470,7 +470,7 @@
     }
    ],
    "expect": {
-    "error": "Action a7 TIMED_OUT: None"
+    "error": "Action a7 TIMED_OUT: no reason given"
    }
   },
   {

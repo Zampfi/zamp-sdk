@@ -1,8 +1,10 @@
 package userinput_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"os/user"
 	"reflect"
@@ -16,7 +18,7 @@ import (
 )
 
 // platform is a stub that registers every question, and the context of a run on it.
-func platform(t *testing.T) (*ztest.Pantheon, context.Context) {
+func platform(t *testing.T) (*ztest.Platform, context.Context) {
 	p := ztest.New(t)
 	p.Handle("request_user_input", func(ztest.Request) ztest.Reply { return ztest.OK(nil) })
 	return p, p.Context(context.Background())
@@ -54,6 +56,19 @@ func TestQuestionsAreWrittenAsPythonWritesThem(t *testing.T) {
 		if q, err := userinput.TextInput("Why?", userinput.FilePath(bad)); q != nil || err == nil || err.Error() != "file_path must be an absolute path, got '"+bad+"'" {
 			t.Errorf("%q: %v, %v", bad, q, err)
 		}
+	}
+}
+
+func TestAnAnswerThatIsNotJSONIsLoggedAndReadsAsNone(t *testing.T) {
+	var log bytes.Buffer
+	previous := slog.Default()
+	defer slog.SetDefault(previous)
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	if answer, err := userinput.ParseUserInput("{"); answer != nil || err != nil {
+		t.Errorf("got %v, %v", answer, err)
+	}
+	if line := log.String(); !strings.Contains(line, "parse_user_input: value is not valid JSON") || !strings.Contains(line, " sdk_version=") {
+		t.Errorf("log %s", line)
 	}
 }
 

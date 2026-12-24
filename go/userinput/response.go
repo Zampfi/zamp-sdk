@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os/user"
 	"strings"
 
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/logger"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/proc"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
@@ -29,7 +29,7 @@ func ParseUserInput(value string) (*UserInputResponse, error) {
 	}
 	var answer any
 	if err := pyjson.Unmarshal([]byte(value), &answer); err != nil {
-		slog.Warn("parse_user_input: value is not valid JSON", "error", err)
+		logger.Default().Warn("parse_user_input: value is not valid JSON", "error", err)
 		return nil, nil
 	}
 	object, _ := answer.(map[string]any)

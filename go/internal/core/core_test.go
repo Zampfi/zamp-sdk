@@ -255,6 +255,17 @@ func TestA5xxCutMidBodyIsNotRetried(t *testing.T) {
 	}
 }
 
+// An id that makes no address is an answer the SDK cannot use. It must not read as invalid input,
+// which says that nothing was sent: the action exists.
+func TestAnIdThatCannotBePolledIsAnInvalidResponse(t *testing.T) {
+	cfg, seen := platform(t, reply{200, `{"id":"%zz","status":"RUNNING"}`})
+	waits(t)
+	_, err := core.Execute(context.Background(), core.Request{Action: "x", Config: cfg})
+	if !errors.Is(err, core.ErrInvalidResponse) || errors.Is(err, core.ErrValidation) || len(seen()) != 1 {
+		t.Fatalf("got %v after %v", err, seen())
+	}
+}
+
 // The timeout goes out as Python's total_seconds() writes it, and every request with a body says
 // that the body is JSON.
 func TestTheTimeoutAndTheContentTypeAsPythonSendsThem(t *testing.T) {

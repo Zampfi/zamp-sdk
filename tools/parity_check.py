@@ -20,7 +20,7 @@ wrong row passes. The shared cases in conformance/ are what hold behaviour toget
 
 Python names are written without the zamp_sdk prefix: `Checkpoint` (root), `context.ChannelContext`,
 `db.datasets.execute`. Go names are written as code writes them, `package.Name` (the module root is
-`zamp`): `datasets.Execute`, `ztest.Pantheon.Close` (a method may be named too).
+`zamp`): `datasets.Execute`, `ztest.Platform.Close` (a method may be named too).
 """
 
 import ast

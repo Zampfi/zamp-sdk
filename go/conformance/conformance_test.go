@@ -256,9 +256,28 @@ func runCase(t *testing.T, c testCase) {
 			match(parse(want.Result), parse(raw), "result", captures, &problems)
 		}
 	}
+	if stages := stagesOf(callErr); stages != nil && len(stages) != 1 {
+		problems = append(problems, fmt.Sprintf("%v matches %d stages of a failed call, want one: %v", callErr, len(stages), stages))
+	}
 	for _, p := range problems {
 		t.Error(p)
 	}
+}
+
+// stagesOf is the stages that a failed call matches with errors.Is, or nil when err is not one.
+func stagesOf(err error) []error {
+	var failure *actionexecutor.HttpClientError
+	if !errors.As(err, &failure) {
+		return nil
+	}
+	matched := []error{}
+	for _, stage := range []error{actionexecutor.ErrValidation, actionexecutor.ErrMissingConfig, actionexecutor.ErrRequestFailed,
+		actionexecutor.ErrInvalidResponse, actionexecutor.ErrActionFailed, actionexecutor.ErrActionTimeout} {
+		if errors.Is(err, stage) {
+			matched = append(matched, stage)
+		}
+	}
+	return matched
 }
 
 func writeHome(t *testing.T, home string, files map[string]string) {

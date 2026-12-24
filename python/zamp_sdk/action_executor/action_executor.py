@@ -54,6 +54,12 @@ from zamp_sdk.logging.constants import NON_LOGGABLE_ACTIONS
 logger = get_logger(__name__)
 
 
+def _failure_reason(data: dict) -> Any:
+    """Why a failed action failed; its ``error`` is null when the platform has no reason to give."""
+    error = data.get("error", "unknown error")
+    return "no reason given" if error is None else error
+
+
 class ActionExecutor:
     """Entry point for executing actions on the Zamp platform.
 
@@ -521,7 +527,7 @@ class ActionExecutor:
         if action_status in APPROVAL_REQUIRED_STATUSES:
             ActionExecutor._halt_for_tool_approval(data, action_id, action_name)
         if action_status in TERMINAL_FAILURE_STATUSES:
-            raise RuntimeError(f"Action {action_id} {action_status}: {data.get('error', 'unknown error')}")
+            raise RuntimeError(f"Action {action_id} {action_status}: {_failure_reason(data)}")
         raise RuntimeError(f"Action {action_id} unexpected status: {action_status}")
 
     @classmethod
@@ -570,7 +576,7 @@ class ActionExecutor:
             if action_status in APPROVAL_REQUIRED_STATUSES:
                 cls._halt_for_tool_approval(data, action_id, action_name)
             if action_status in TERMINAL_FAILURE_STATUSES:
-                raise RuntimeError(f"Action {action_id} {action_status}: {data.get('error', 'unknown error')}")
+                raise RuntimeError(f"Action {action_id} {action_status}: {_failure_reason(data)}")
             if action_status not in IN_PROGRESS_STATUSES:
                 raise RuntimeError(f"Action {action_id} unexpected status: {action_status}")
             interval = cls._next_poll_interval(interval)

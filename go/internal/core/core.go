@@ -143,6 +143,17 @@ const (
 	KindValueError      = "ValueError"
 )
 
+// The stages at which a call fails. Every HttpClientError made here matches one of them with
+// errors.Is.
+var (
+	ErrValidation      = errors.New("the call was refused before sending: invalid input")
+	ErrMissingConfig   = errors.New("the call was refused before sending: no base URL or token")
+	ErrRequestFailed   = errors.New("the HTTP request failed")
+	ErrInvalidResponse = errors.New("the platform's answer cannot be used")
+	ErrActionFailed    = errors.New("the action ended in failure")
+	ErrActionTimeout   = errors.New("the action is still running and the SDK stopped waiting")
+)
+
 // HttpClientError is a failed platform call; Message is the text the Python SDK raises with, and
 // Kind the exception class it raises: Go has one error type for all of them.
 type HttpClientError struct {
@@ -153,10 +164,22 @@ type HttpClientError struct {
 	ActionId     string
 	ActionStatus ActionStatus // the action's terminal status
 	Err          error
+
+	stage error // one of ErrValidation ... ErrActionTimeout, set where the error is made
 }
 
 func (e *HttpClientError) Error() string { return e.Message }
 func (e *HttpClientError) Unwrap() error { return e.Err }
+
+// Is makes errors.Is(err, ErrValidation) and the like true for the stage the call failed at.
+func (e *HttpClientError) Is(target error) bool { return target == e.stage }
+
+// InvalidInput is the error of a call that is refused before anything is sent. It takes what
+// fmt.Errorf takes.
+func InvalidInput(format string, args ...any) *HttpClientError {
+	err := fmt.Errorf(format, args...)
+	return &HttpClientError{Kind: KindValueError, Message: err.Error(), Err: errors.Unwrap(err), stage: ErrValidation}
+}
 
 // ApprovalRequiredError: the platform refused the call until a person approves it. Package
 // actionexecutor halts the process on it (marker line, exit 43), as the Python SDK does.
@@ -189,12 +212,12 @@ func ResolveConfig(ctx context.Context, baseURL, token string) (SdkConfig, error
 	getenv := zampcontext.Env(ctx)
 	if baseURL == "" {
 		if baseURL = getenv(zampcontext.EnvBaseUrl); baseURL == "" {
-			return SdkConfig{}, &HttpClientError{Kind: KindKeyError, Message: pyjson.ReprString(zampcontext.EnvBaseUrl)}
+			return SdkConfig{}, &HttpClientError{Kind: KindKeyError, Message: pyjson.ReprString(zampcontext.EnvBaseUrl), stage: ErrMissingConfig}
 		}
 	}
 	if token == "" {
 		if token = getenv(zampcontext.EnvAuthToken); token == "" {
-			return SdkConfig{}, &HttpClientError{Kind: KindKeyError, Message: pyjson.ReprString(zampcontext.EnvAuthToken)}
+			return SdkConfig{}, &HttpClientError{Kind: KindKeyError, Message: pyjson.ReprString(zampcontext.EnvAuthToken), stage: ErrMissingConfig}
 		}
 	}
 	return SdkConfig{BaseUrl: baseURL, AuthToken: token}, nil
@@ -208,15 +231,15 @@ func IsAmbientDeployment(ctx context.Context, cfg SdkConfig) bool {
 	return ambient != "" && strings.TrimRight(cfg.BaseUrl, "/") == ambient
 }
 
-// CheckHost fails unless the process runs on the API host: the ActionsHub host is Pantheon's
+// CheckHost fails unless the process runs on the API host: the ActionsHub host is the platform's
 // Python worker, where actions dispatch in-process.
 func CheckHost(ctx context.Context) error {
 	host, err := zampcontext.CurrentExecutionHost(ctx)
 	if err != nil {
-		return &HttpClientError{Kind: KindValueError, Message: err.Error(), Err: err}
+		return InvalidInput("%w", err)
 	}
 	if host != zampcontext.ExecutionHostApi {
-		return &HttpClientError{Kind: KindValueError, Message: fmt.Sprintf("%s=%s: the Go SDK runs on the API host only; the ActionsHub host is Pantheon's Python worker", zampcontext.EnvExecutionHost, host)}
+		return InvalidInput("%s=%s: the Go SDK runs on the API host only; the ActionsHub host is the platform's Python worker", zampcontext.EnvExecutionHost, host)
 	}
 	return nil
 }
@@ -249,7 +272,7 @@ type body struct {
 func Execute(ctx context.Context, req Request) (json.RawMessage, error) {
 	params, err := pyjson.Marshal(req.Params)
 	if err != nil {
-		return nil, fmt.Errorf("encoding the params of %s: %w", req.Action, err)
+		return nil, InvalidInput("encoding the params of %s: %w", req.Action, err)
 	}
 	if pyjson.IsNull(params) {
 		params = json.RawMessage("{}")
@@ -315,7 +338,7 @@ func Execute(ctx context.Context, req Request) (json.RawMessage, error) {
 func requiredString(data map[string]json.RawMessage, key string) (string, error) {
 	raw, ok := data[key]
 	if !ok {
-		return "", &HttpClientError{Kind: KindKeyError, Message: pyjson.ReprString(key)}
+		return "", &HttpClientError{Kind: KindKeyError, Message: pyjson.ReprString(key), stage: ErrInvalidResponse}
 	}
 	return pyjson.Str(raw), nil
 }
@@ -430,7 +453,7 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 	if payload != nil {
 		text, err := pyjson.Dumps(payload)
 		if err != nil {
-			return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), Err: err}
+			return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), Err: err, stage: ErrValidation}
 		}
 		reader = strings.NewReader(text)
 	}
@@ -439,7 +462,11 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, url, reader)
 	if err != nil {
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), Err: err}
+		stage := ErrValidation // the base URL is at fault, and nothing was sent
+		if method == http.MethodGet {
+			stage = ErrInvalidResponse // the POST went to that base URL: it is the id the platform gave
+		}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), Err: err, stage: stage}
 	}
 	req.Header = c.header.Clone()
 	if payload != nil {
@@ -452,14 +479,14 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 		return nil, caller.Err() // the caller stopped the call: its own error, not a failed call
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil:
 		// aiohttp raises a bare TimeoutError, whose text is empty.
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Request timed out: ", Err: err}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Request timed out: ", Err: err, stage: ErrRequestFailed}
 	default:
 		// No status: an answer that could not be read is a network error and is not retried,
 		// whatever its status line said (Python's client never sees that status).
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), Err: err}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Network error: " + err.Error(), Err: err, stage: ErrRequestFailed}
 	}
 	if int64(len(data)) > maxResponseBytes {
-		return nil, &HttpClientError{Kind: KindHttpClientError, StatusCode: status,
+		return nil, &HttpClientError{Kind: KindHttpClientError, StatusCode: status, stage: ErrInvalidResponse,
 			Message: fmt.Sprintf("the answer of %s %s is larger than %d MiB, the most the Go SDK reads: ask for less in one call", method, url, maxResponseBytes>>20)}
 	}
 	if status < 200 || status >= 400 {
@@ -471,14 +498,14 @@ func (c *client) do(ctx context.Context, method, route string, payload any, time
 				msg += ": " + strings.TrimSpace(m)
 			}
 		}
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: msg, StatusCode: status, ResponseBody: string(data)}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: msg, StatusCode: status, ResponseBody: string(data), stage: ErrRequestFailed}
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), StatusCode: status, ResponseBody: string(data), Err: err}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: "Unexpected error: " + err.Error(), StatusCode: status, ResponseBody: string(data), Err: err, stage: ErrInvalidResponse}
 	}
 	if raw, ok := top["error"]; ok && !pyjson.IsNull(raw) {
-		return nil, &HttpClientError{Kind: KindHttpClientError, Message: errorText(raw), StatusCode: status, ResponseBody: string(data)}
+		return nil, &HttpClientError{Kind: KindHttpClientError, Message: errorText(raw), StatusCode: status, ResponseBody: string(data), stage: ErrActionFailed}
 	}
 	if raw, ok := top["data"]; ok {
 		return map[string]json.RawMessage{"payload": raw}, nil
@@ -551,7 +578,7 @@ func (c *client) poll(ctx context.Context, id, action string, limit time.Duratio
 		}
 		interval = min(time.Duration(float64(interval)*PollBackoffCoefficient), PollMaxInterval)
 	}
-	return nil, &HttpClientError{Kind: KindTimeoutError, ActionId: id,
+	return nil, &HttpClientError{Kind: KindTimeoutError, ActionId: id, stage: ErrActionTimeout,
 		Message: fmt.Sprintf("Action %s did not complete within %ss", id, pyjson.FloatRepr(seconds(limit)))}
 }
 
@@ -573,21 +600,19 @@ func resultOrError(data map[string]json.RawMessage, id, action string) (json.Raw
 	case ActionStatusApprovalRequired:
 		policy, ok := data["policy_result_id"]
 		if !ok || !pyjson.Truthy(policy) {
-			return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status,
+			return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status, stage: ErrInvalidResponse,
 				Message: fmt.Sprintf("Action %s APPROVAL_REQUIRED without a policy_result_id", id)}
 		}
 		return nil, &ApprovalRequiredError{ActionID: id, ActionName: action, PolicyResultID: policy}
 	case ActionStatusFailed, ActionStatusCanceled, ActionStatusTerminated, ActionStatusTimedOut:
-		// data.get('error', 'unknown error'): a present null prints as None (a non-null error was
-		// already raised by the client).
 		text = "unknown error"
-		if raw, ok := data["error"]; ok {
-			text = pyjson.Str(raw)
+		if _, ok := data["error"]; ok {
+			text = "no reason given" // it is null: any other error has ended the call in do
 		}
-		return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status,
+		return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status, stage: ErrActionFailed,
 			Message: fmt.Sprintf("Action %s %s: %s", id, status, text)}
 	}
-	return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status,
+	return nil, &HttpClientError{Kind: KindRuntimeError, ActionId: id, ActionStatus: status, stage: ErrInvalidResponse,
 		Message: fmt.Sprintf("Action %s unexpected status: %s", id, text)}
 }
 

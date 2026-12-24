@@ -20,7 +20,7 @@ func TestAnAnswerOverTheCapIsRefused(t *testing.T) {
 		_, err := Execute(context.Background(), Request{Action: "x", Mode: ExecutionModeInline, Config: SdkConfig{BaseUrl: srv.URL, AuthToken: "t"}})
 		srv.Close()
 		var pe *HttpClientError
-		if ok && err != nil || !ok && (!errors.As(err, &pe) || !strings.Contains(err.Error(), "larger than")) {
+		if ok && err != nil || !ok && (!errors.As(err, &pe) || !errors.Is(err, ErrInvalidResponse) || !strings.Contains(err.Error(), "larger than")) {
 			t.Fatalf("%d bytes: got %v", len(body), err)
 		}
 	}

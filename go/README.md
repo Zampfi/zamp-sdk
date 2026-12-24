@@ -53,6 +53,44 @@ the Python SDK does (marker line, exit 43).
 When the run has automatic action logs on, each call shows as a block in the live message, with the summary as its
 title. `actionexecutor.LogAction(true)` or `(false)` decides for one call.
 
+## When a call fails
+
+`errors.Is` says at which stage it failed. A failed call matches exactly one of these:
+
+| Error in `actionexecutor` | What happened |
+|---|---|
+| `ErrValidation` | Invalid input, such as params that are not an object. Nothing was sent. |
+| `ErrMissingConfig` | No base URL or no token. Nothing was sent. |
+| `ErrRequestFailed` | The HTTP request failed: a status that is not 2xx, a network error, or no answer in time. |
+| `ErrInvalidResponse` | The SDK cannot use the answer: not JSON, too large, or without an id or a status it knows. |
+| `ErrActionFailed` | The action ran and ended in failure. |
+| `ErrActionTimeout` | The SDK stopped waiting for a durable action. It is still running at the platform. |
+
+`errors.As` gives the details:
+
+```go
+err := actionexecutor.Execute(ctx, "create_invoice", params, &out)
+var failure *actionexecutor.HttpClientError
+switch {
+case errors.Is(err, actionexecutor.ErrActionFailed):
+	return fmt.Errorf("the invoice was not created: %w", err) // the platform's own words
+case errors.As(err, &failure) && failure.StatusCode == http.StatusTooManyRequests:
+	return retryLater(failure.Message)
+case err != nil:
+	return err
+}
+```
+
+`HttpClientError` also has the `ActionId` and `ActionStatus` of the action, where the SDK knows them, the
+`ResponseBody` of an HTTP error, and a `Kind`: the name of the exception that the Python SDK raises.
+
+Two errors match none of the six. When your own `context.Context` ends the call, you get its error
+(`errors.Is(err, context.Canceled)`). When the result does not fit `out`, you get the decoding error: the action has
+succeeded.
+
+A failed database call is a `*datasets.AgentDbError`, described below. The same `errors.Is` and `errors.As` look
+through it. A statement that the SDK or the database refuses is no failed call, and matches none of the six.
+
 ## Query a dataset
 
 ```go
@@ -66,7 +104,8 @@ err = tx.Commit(ctx)
 ```
 
 A statement is written with squirrel, as the Python SDK's is written with SQLAlchemy. Write it as squirrel's own
-documentation does, with no placeholder setting: the SDK sends it with Postgres placeholders (`$1`, `$2`).
+documentation does, with no placeholder setting: the SDK sends it with Postgres placeholders (`$1`, `$2`). That goes
+for an expression too, given as the whole statement: `sq.Expr("UPDATE invoices SET due = ? WHERE id = ?", due, 7)`.
 `datasets.Execute`, `Tx.Add` and `datasets.Stream` all take one.
 
 For a statement squirrel has no builder for (`WITH`, `UNION`), give SQL text with `$n` arguments to the same calls:
@@ -76,7 +115,18 @@ rows, err := datasets.Execute(ctx, datasets.S(
 	`WITH late AS (SELECT id FROM invoices WHERE due < $1) SELECT count(*) AS n FROM late`, time.Now()))
 ```
 
-Failures are `*datasets.AgentDbError`, with the SQLSTATE and statement index when the platform reported them.
+A failure is a `*datasets.AgentDbError`, with the SQLSTATE and statement index when the platform reported them:
+
+```go
+var dbErr *datasets.AgentDbError
+if errors.As(err, &dbErr) && dbErr.Sqlstate == "23505" { // unique_violation
+	return nil // the row is there already
+}
+```
+
+A transaction is for one `Commit`. After one that sent it, whatever came back, another sends nothing and returns an
+error that matches `datasets.ErrTxDone`, so a retry cannot write the rows twice. When no answer came (a timeout, a lost
+connection, the end of your context), the transaction may have been committed: look before you build it again.
 
 A plain placeholder needs no type for a comparison with a column. Write one where the value has nothing to be
 compared with (`sq.Expr("now() - ?::interval", age)`), and use `::timestamptz`, not `::timestamp`, for a time with
@@ -163,6 +213,8 @@ The wire is the same. These are the differences a caller can meet:
 - A `float64` with no fraction is written as `5`, where Python writes `5.0`.
 - An answer larger than 64 MiB is refused. Python reads any size.
 - A `ZAMP_*` variable set to nothing counts as missing. Python sends an empty base URL, token or parent block id.
+- A second `Commit` of a transaction returns `datasets.ErrTxDone`. Python sends the statements again when the same
+  transaction object is entered a second time.
 - `datasets.Stream` works on the statement's SQL text, so it cannot check that its key column is unique and NOT
   NULL, or that the statement has no ORDER BY, LIMIT or OFFSET of its own. Python checks these from the table's description. With
   a key that holds NULLs or repeats, rows are left out without an error.
@@ -176,7 +228,7 @@ The wire is the same. These are the differences a caller can meet:
   `BindLoggingConfig` return the one to use. Python changes them in place.
 - A shown `EmitText`, `EmitInfo`, `EmitDebug` or `EmitError` line, and the SDK's warnings about blocks, answers and
   checkpoints, also go to `log/slog`'s default logger: stderr, until the program sets another, and without debug lines.
-  Python prints them to stdout.
+  Python prints them to stdout. Both put the SDK's version on each line, as `sdk_version`.
 - `EmitToolUse` with an input that JSON cannot hold sends nothing and logs why. Python raises.
 - `EmitToolResult` shows bytes as their text, or in base64 when they are not text (Python: `b'...'`), and a value that
   JSON has no form for, such as a map with a NaN in it, as package `fmt` prints it (Python: JSON with `NaN`).

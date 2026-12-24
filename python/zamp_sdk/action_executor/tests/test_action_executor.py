@@ -959,6 +959,10 @@ class TestResultOrRaise:
         with pytest.raises(RuntimeError, match="unknown error"):
             ActionExecutor._result_or_raise({"status": "FAILED"}, "x")
 
+    def test_null_error_says_no_reason_given(self):
+        with pytest.raises(RuntimeError, match="^Action x TIMED_OUT: no reason given$"):
+            ActionExecutor._result_or_raise({"status": "TIMED_OUT", "error": None}, "x")
+
     def test_unexpected_status_raises(self):
         with pytest.raises(RuntimeError, match="unexpected status: WEIRD"):
             ActionExecutor._result_or_raise({"status": "WEIRD"}, "x")
@@ -1008,6 +1012,16 @@ class TestPollActionResult:
             pytest.raises(RuntimeError, match="TIMED_OUT"),
         ):
             await self._executor()._poll_action_result(client, "action-4")
+
+    async def test_null_error_says_no_reason_given(self):
+        client = AsyncMock()
+        client.get.return_value = {"status": "TERMINATED", "error": None}
+
+        with (
+            patch(f"{_MODULE}.asyncio.sleep", new_callable=AsyncMock),
+            pytest.raises(RuntimeError, match="^Action action-5 TERMINATED: no reason given$"),
+        ):
+            await self._executor()._poll_action_result(client, "action-5")
 
     async def test_raises_timeout_error_when_poll_exceeds_limit(self):
         client = AsyncMock()

@@ -2,7 +2,7 @@
 // environment variables, the channel context SDK output attaches to, the branch, eval trial and
 // mock case. The Go counterpart of the Python SDK's zamp_sdk.context (named zampcontext so that it
 // does not clash with Go's own context package), for the API host only (the context an ActionsHub
-// workflow binds in-process exists only in Pantheon's Python workers).
+// workflow binds in-process exists only in the platform's Python workers).
 //
 // Every reader takes a context.Context: the environment is os.Getenv unless WithEnv put another
 // lookup on the context (a test, or a program that hosts several runs).
@@ -69,7 +69,7 @@ const (
 	// ExecutionHostApi: no local orchestrator; actions go to the Zamp API. The default, and the
 	// only host the Go SDK runs on.
 	ExecutionHostApi ExecutionHost = "api"
-	// ExecutionHostActionsHub: an ActionsHub in-process (zamp-executor). Pantheon's Python
+	// ExecutionHostActionsHub: an ActionsHub in-process (zamp-executor). The platform's Python
 	// workers only.
 	ExecutionHostActionsHub ExecutionHost = "actions_hub"
 )

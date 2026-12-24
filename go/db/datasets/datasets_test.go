@@ -15,6 +15,7 @@ import (
 	"github.com/Zampfi/zamp-sdk/go/v2/actionexecutor"
 	"github.com/Zampfi/zamp-sdk/go/v2/db/datasets"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
 	"github.com/Zampfi/zamp-sdk/go/v2/ztest"
 )
 
@@ -164,7 +165,7 @@ func TestCreateDescribesBack(t *testing.T) {
 }
 
 // sent gives the statements of the last agent_db_execute_sql request, as they went out.
-func sent(t *testing.T, p *ztest.Pantheon) string {
+func sent(t *testing.T, p *ztest.Platform) string {
 	t.Helper()
 	r, ok := p.Last(datasets.ActionExecuteSql)
 	if !ok {
@@ -233,6 +234,33 @@ func TestASquirrelStatementIsSentWithPostgresPlaceholders(t *testing.T) {
 	}
 	if body := sent(t, p); !strings.Contains(body, `"sql": "SELECT id FROM t WHERE tags ? $1", "args": ["x"]`) {
 		t.Fatalf("body %s", body)
+	}
+}
+
+// Any other squirrel value given as the whole statement is converted as the four builders are.
+func TestASquirrelExpressionIsSentWithPostgresPlaceholders(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows()) })
+	ctx := p.Context(context.Background())
+	late := sq.Select("id").From("t").Where(sq.Lt{"due": 5})
+	deletion := sq.ConcatExpr("DELETE FROM t WHERE ", sq.Eq{"a": 1})
+	for name, c := range map[string]struct {
+		statement datasets.Statement
+		want      string
+	}{
+		"an expression":               {sq.Expr("UPDATE t SET a = ? WHERE tags ?? ?", 1, "x"), `"sql": "UPDATE t SET a = $1 WHERE tags ? $2", "args": [1, "x"]`},
+		"a pointer to one":            {&deletion, `"sql": "DELETE FROM t WHERE a = $1", "args": [1]`},
+		"with a statement inside":     {sq.Expr("WITH late AS (?) SELECT id FROM late WHERE id > ?", late, 7), `"sql": "WITH late AS (SELECT id FROM t WHERE due < $1) SELECT id FROM late WHERE id > $2", "args": [5, 7]`},
+		"expressions put together":    {sq.ConcatExpr("DELETE FROM t WHERE ", sq.Eq{"a": 1}, " OR ", sq.Eq{"b": 2}), `"sql": "DELETE FROM t WHERE a = $1 OR b = $2", "args": [1, 2]`},
+		"written with $1 already":     {sq.Expr("UPDATE t SET a = $1", 1), `"sql": "UPDATE t SET a = $1", "args": [1]`},
+		"a statement of another kind": {otherStatement{sql: "SELECT id FROM t WHERE tags ? $1", args: []any{"x"}}, `"sql": "SELECT id FROM t WHERE tags ? $1", "args": ["x"]`},
+	} {
+		if _, err := datasets.Execute(ctx, c.statement); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if body := sent(t, p); !strings.Contains(body, c.want) {
+			t.Errorf("%s: body %s\nwant %s", name, body, c.want)
+		}
 	}
 }
 
@@ -423,6 +451,80 @@ func TestArgumentsJSONCannotCarry(t *testing.T) {
 	}
 }
 
+type window struct {
+	Name string        `json:"name"`
+	Wait time.Duration `json:"wait"`
+}
+
+type innerWindow struct{ Wait time.Duration }
+
+type chain struct{ Next, Prev *chain }
+
+// ownForm writes itself, so what is inside it does not reach the wire.
+type ownForm struct{ Wait time.Duration }
+
+func (o *ownForm) MarshalJSON() ([]byte, error) { return json.Marshal(o.Wait.String()) }
+
+// A struct is sent as its JSON, so a duration or bytes in a field of it would go out as nanoseconds
+// or base64: refused like one in a list.
+func TestAStructArgumentThatHoldsADurationOrBytesIsRefused(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return ztest.OK(rows()) })
+	ctx := p.Context(context.Background())
+	inner := &window{Name: "a", Wait: time.Second}
+	for name, bad := range map[string]any{
+		"a duration":                  window{},
+		"a pointer to the struct":     inner,
+		"bytes":                       struct{ Blob []byte }{[]byte("hi")},
+		"through pointers":            struct{ At **window }{&inner},
+		"in a struct in a list":       []window{{}},
+		"in a struct in a map":        map[string]any{"k": window{}},
+		"in a list in a struct":       struct{ Waits []time.Duration }{[]time.Duration{1}},
+		"in an embedded struct":       struct{ innerWindow }{},
+		"in a field of any type":      struct{ V any }{time.Second},
+		"in the second of two shared": struct{ A, B any }{&chain{}, inner},
+	} {
+		_, err := datasets.Execute(ctx, datasets.S("SELECT $1", bad))
+		var e *datasets.AgentDbError
+		if !errors.As(err, &e) || !strings.HasPrefix(err.Error(), "argument $1 holds a []byte or a time.Duration inside ") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	if n := len(p.Requests()); n != 0 {
+		t.Fatalf("a refused argument sent %d requests", n)
+	}
+
+	// What JSON does not send, or sends in a form of its own, is no reason to refuse.
+	at := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		arg  any
+		want string
+	}{
+		"plain fields":        {struct{ A, B any }{1, []string{"x"}}, `{"A": 1, "B": ["x"]}`},
+		"a time":              {struct{ At time.Time }{at}, `{"At": "2026-12-21T10:00:00Z"}`},
+		"a nil pointer":       {struct{ Wait *time.Duration }{}, `{"Wait": null}`},
+		"an unexported field": {struct{ wait time.Duration }{time.Second}, `{}`},
+		"a field left out": {struct {
+			Wait time.Duration `json:"-"`
+		}{}, `{}`},
+		"a field that is written": {&struct{ Own ownForm }{ownForm{time.Second}}, `{"Own": "1s"}`},
+	} {
+		if _, err := datasets.Execute(ctx, datasets.S("SELECT $1", c.arg)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if body := sent(t, p); !strings.Contains(body, `"args": [`+c.want+`]`) {
+			t.Errorf("%s: body %s\nwant %s", name, body, c.want)
+		}
+	}
+
+	// Two structs that point at each other are the JSON encoder's error, at once.
+	a, b := &chain{}, &chain{}
+	a.Next, a.Prev, b.Next, b.Prev = b, b, a, a
+	requests := len(p.Requests())
+	if _, err := datasets.Execute(ctx, datasets.S("SELECT $1", a)); err == nil || len(p.Requests()) != requests {
+		t.Errorf("structs that hold each other: got %v after %d more requests", err, len(p.Requests())-requests)
+	}
+}
+
 func TestStreamRefusesAPageSizeBelowOne(t *testing.T) {
 	p := ztest.New(t)
 	ctx := p.Context(context.Background())
@@ -467,6 +569,123 @@ func TestCommitRefusesAnAnswerWithTheWrongNumberOfResults(t *testing.T) {
 	var e *datasets.AgentDbError
 	if !errors.As(err, &e) || !strings.Contains(err.Error(), "1 results for 2 statements") {
 		t.Fatalf("got %v (second statement's index %d, results %d)", err, second, len(tx.Results))
+	}
+}
+
+// A transaction is sent at most once, whatever came of it: sent again, its statements would be
+// written twice.
+func TestATransactionIsSentAtMostOnce(t *testing.T) {
+	succeeded := ztest.OK(map[string]any{"results": []any{map[string]any{"rows": []any{}, "row_count": 1}}})
+	statementFailed := ztest.OK(map[string]any{"success": false, "error": "no"})
+	refused, unreadable := ztest.HTTPError(422, "no"), ztest.OK("no results")
+	for name, c := range map[string]struct {
+		reply  *ztest.Reply // nil: none
+		stops  bool         // the caller, once the request is there
+		failed bool
+	}{
+		"it succeeded":                {&succeeded, false, false},
+		"a statement failed":          {&statementFailed, false, true},
+		"the platform refused it":     {&refused, false, true},
+		"the answer was no good":      {&unreadable, false, true},
+		"the platform did not answer": {nil, false, true},
+		"the caller stopped waiting":  {nil, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := ztest.New(t)
+			release := make(chan struct{})
+			defer close(release)
+			ctx := p.Context(context.Background())
+			first, stop := context.WithCancel(ctx)
+			defer stop()
+			p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply {
+				if c.stops {
+					stop()
+				}
+				if c.reply == nil {
+					<-release
+					return succeeded
+				}
+				return *c.reply
+			})
+			if c.reply == nil && !c.stops {
+				defer core.SetRequestTimeout(func(time.Duration) time.Duration { return 200 * time.Millisecond })()
+			}
+			tx := datasets.Transaction()
+			tx.Add(datasets.S("UPDATE t SET a = a + 1"))
+			if err := tx.Commit(first); (err != nil) != c.failed || errors.Is(err, datasets.ErrTxDone) {
+				t.Fatalf("the first Commit: %v", err)
+			}
+			results := len(tx.Results)
+			again := func(what string) {
+				t.Helper()
+				var e *datasets.AgentDbError
+				if err := tx.Commit(ctx); !errors.Is(err, datasets.ErrTxDone) || !errors.As(err, &e) || e.StatementIndex != -1 {
+					t.Errorf("%s: got %#v", what, err)
+				}
+				if n := len(p.Requests()); n != 1 || len(tx.Results) != results {
+					t.Errorf("%s: %d requests, %d results", what, n, len(tx.Results))
+				}
+			}
+			again("a second Commit")
+			tx.Add(datasets.S("UPDATE t SET b = 1"))
+			again("a Commit after another Add")
+			tx.Add(nil)
+			again("a Commit after an Add that failed")
+		})
+	}
+}
+
+// A Commit that sent nothing can be called again: there is nothing it could write twice.
+func TestACommitThatSentNothingCanBeRepeated(t *testing.T) {
+	p := ztest.New(t)
+	p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply {
+		return ztest.OK(map[string]any{"results": []any{map[string]any{"rows": []any{}, "row_count": 1}}})
+	})
+	ctx := p.Context(context.Background())
+	tx := datasets.Transaction()
+	for i := 0; i < 2; i++ {
+		if err := tx.Commit(ctx); err != nil || len(p.Requests()) != 0 {
+			t.Fatalf("an empty transaction: %v after %d requests", err, len(p.Requests()))
+		}
+	}
+	tx.Add(datasets.S("UPDATE t SET a = 1"))
+	delete(p.Env, zampcontext.EnvAuthToken)
+	if err := tx.Commit(ctx); !errors.Is(err, actionexecutor.ErrMissingConfig) || len(p.Requests()) != 0 {
+		t.Fatalf("without a token: %v after %d requests", err, len(p.Requests()))
+	}
+	p.Env[zampcontext.EnvAuthToken] = ztest.Token
+	if err := tx.Commit(ctx); err != nil || len(p.Requests()) != 1 {
+		t.Fatalf("with the token: %v after %d requests", err, len(p.Requests()))
+	}
+}
+
+// The stage of a failed call can be read through the AgentDbError around it. A statement that the
+// database refused is no failed call: its SQLSTATE says what happened.
+func TestTheStageOfAFailedCallThroughAnAgentDbError(t *testing.T) {
+	p := ztest.New(t)
+	ctx := p.Context(context.Background())
+	stages := []error{actionexecutor.ErrValidation, actionexecutor.ErrMissingConfig, actionexecutor.ErrRequestFailed,
+		actionexecutor.ErrInvalidResponse, actionexecutor.ErrActionFailed, actionexecutor.ErrActionTimeout}
+	for name, c := range map[string]struct {
+		reply ztest.Reply
+		want  error
+	}{
+		"refused":   {ztest.HTTPError(403, "no access"), actionexecutor.ErrRequestFailed},
+		"failed":    {ztest.Failed("down"), actionexecutor.ErrActionFailed},
+		"unknown":   {ztest.Reply{Body: map[string]any{"status": "WEIRD"}}, actionexecutor.ErrInvalidResponse},
+		"statement": {ztest.OK(map[string]any{"success": false, "error": "statement 0 failed [sqlstate=23505]: duplicate"}), nil},
+	} {
+		p.Handle(datasets.ActionExecuteSql, func(ztest.Request) ztest.Reply { return c.reply })
+		_, err := datasets.Execute(ctx, datasets.S("SELECT 1"))
+		var e *datasets.AgentDbError
+		if !errors.As(err, &e) {
+			t.Fatalf("%s: got %#v", name, err)
+		}
+		for _, stage := range stages {
+			if errors.Is(err, stage) != (stage == c.want) {
+				t.Errorf("%s: errors.Is(%v, %v) is %v", name, err, stage, stage != c.want)
+			}
+		}
 	}
 }
 

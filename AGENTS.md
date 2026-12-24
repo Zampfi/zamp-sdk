@@ -2,7 +2,7 @@
 
 This repository holds two SDKs: `python/` (`zamp-sdk` on PyPI) and `go/` (module
 `github.com/Zampfi/zamp-sdk/go/v2`). Python has every module. Go has them too, except mocks, evals and what
-runs only inside Pantheon's Python workers. Where a module is in both, the two must behave the same: Python's
+runs only inside the platform's Python workers. Where a module is in both, the two must behave the same: Python's
 behaviour is the reference, and Go copies its quirks rather than fixing them, unless both change together.
 
 ## Which SDK a change goes in

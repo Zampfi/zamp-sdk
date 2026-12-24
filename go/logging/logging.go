@@ -15,7 +15,8 @@
 //
 // Lines the Python SDK prints through its logger (each EmitText, EmitInfo, EmitDebug and EmitError
 // line that is shown, and a warning for a block that did not arrive) go to log/slog's default
-// logger. Python's step capture is not here: only an ActionsHub host reads what it records.
+// logger, with the SDK's version as sdk_version. Python's step capture is not here: only an
+// ActionsHub host reads what it records.
 package logging
 
 import (
@@ -28,6 +29,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/core"
+	"github.com/Zampfi/zamp-sdk/go/v2/internal/logger"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/pyjson"
 	"github.com/Zampfi/zamp-sdk/go/v2/internal/wire"
 	"github.com/Zampfi/zamp-sdk/go/v2/zampcontext"
@@ -110,7 +112,7 @@ func EmitLog(ctx context.Context, block ContentBlock, opts ...LevelOption) EmitL
 func emit(ctx context.Context, block ContentBlock) EmitLogResult {
 	result, err := send(ctx, block)
 	if err != nil {
-		slog.WarnContext(ctx, "emit_log failed", "error", err)
+		logger.Default().WarnContext(ctx, "emit_log failed", "error", err)
 		return EmitLogResult{Error: err.Error()}
 	}
 	return EmitLogResult{Ok: true, Result: result}
@@ -169,7 +171,7 @@ func emitLine(ctx context.Context, event string, level LogLevel, printed slog.Le
 	if !shouldEmit(ctx, level) {
 		return EmitLogResult{Ok: true}
 	}
-	slog.Log(ctx, printed, event, "content", content)
+	logger.Default().Log(ctx, printed, event, "content", content)
 	return emit(ctx, &TextContentBlock{Content: &content})
 }
 
@@ -187,7 +189,7 @@ func EmitToolUse(ctx context.Context, name string, opts ...ToolUseOption) string
 		block.Id = &id
 	}
 	if failed != nil {
-		slog.WarnContext(ctx, "emit_log failed", "error", failed)
+		logger.Default().WarnContext(ctx, "emit_log failed", "error", failed)
 		return *block.Id
 	}
 	EmitLog(ctx, block)
