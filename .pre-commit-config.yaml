@@ -22,3 +22,14 @@ repos:
         types: [python]
         pass_filenames: false
         args: [zamp_sdk]
+      - id: gofmt
+        name: gofmt
+        entry: bash -c 'out=$(gofmt -l "$@" 2>&1); [ -z "$out" ] || { echo "$out"; exit 1; }' --
+        language: system
+        files: ^go/.*\.go$
+      - id: go-vet
+        name: go vet
+        entry: go vet -C go ./...
+        language: system
+        files: ^go/(.*\.go|go\.mod|go\.sum)$
+        pass_filenames: false

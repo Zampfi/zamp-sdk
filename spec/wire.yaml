@@ -1,0 +1,130 @@
+# The wire contract both SDKs speak, written once: routes, header and environment names, statuses,
+# exit codes, stdout markers, retry and polling constants, and the action names and keys the SDKs
+# send. Each SDK has a test that loads this file and asserts its own constants equal it
+# (python/tests/spec_test.py, go/spec_test.go). Change a value here and in both SDKs, with a
+# conformance case, in one pull request. The keys of modules only Python has (mocks, evals) are
+# checked by Python alone; go/spec_test.go lists them.
+#
+# Format: nested maps, two-space indent; every value is written as JSON (strings quoted), so both
+# tests read it without a YAML library of their own.
+
+routes:
+  actions: "/actions"
+  action: "/actions/{id}"
+
+headers:
+  authorization: "Authorization"
+  branch_id: "X-BRANCH-ID"
+  db_branch_mode: "X-DB-BRANCH-MODE"
+  environment: "X-ENVIRONMENT"
+  eval_trial_id: "X-EVAL-TRIAL-ID"
+  mock_case_id: "X-MOCK-CASE-ID"
+
+env:
+  base_url: "ZAMP_BASE_URL"
+  auth_token: "ZAMP_AUTH_TOKEN"
+  channel_type: "ZAMP_CHANNEL_TYPE"
+  channel_id: "ZAMP_CHANNEL_ID"
+  streaming_id: "ZAMP_STREAMING_ID"
+  message_id: "ZAMP_MESSAGE_ID"
+  tool_call_id: "ZAMP_TOOL_CALL_ID"
+  rerun_chain_id: "ZAMP_RERUN_CHAIN_ID"
+  run_id: "ZAMP_RUN_ID"
+  tool_execution_mode: "ZAMP_TOOL_EXECUTION_MODE"
+  execution_host: "ZAMP_SDK_EXECUTION_HOST"
+  branch_id: "ZAMP_BRANCH_ID"
+  db_branch_mode: "ZAMP_DB_BRANCH_MODE"
+  environment: "ZAMP_ENVIRONMENT"
+  eval_trial_id: "ZAMP_EVAL_TRIAL_ID"
+  mock_case_id: "ZAMP_MOCK_CASE_ID"
+  log_level: "ZAMP_LOG_LEVEL"
+  log_enabled: "ZAMP_LOG_ENABLED"
+  auto_action_logs: "ZAMP_AUTO_ACTION_LOGS"
+
+execution_hosts:
+  api: "api"
+  actions_hub: "actions_hub"
+
+statuses:
+  running: "RUNNING"
+  completed: "COMPLETED"
+  failed: "FAILED"
+  canceled: "CANCELED"
+  terminated: "TERMINATED"
+  timed_out: "TIMED_OUT"
+  approval_required: "APPROVAL_REQUIRED"
+
+execution_modes:
+  sync: "SYNC"
+  async: "ASYNC"
+  durable: "DURABLE"
+  inline: "INLINE"
+
+exit_codes:
+  tool_approval: 43
+  user_input: 42
+  user_input_failed: 1
+
+markers:
+  tool_approval: "__ZAMP_SDK_TOOL_APPROVAL__"
+  user_input: "__ZAMP_SDK_USER_INPUT__"
+
+request:
+  timeout_seconds: 30
+
+polling:
+  initial_interval_seconds: 0.1
+  backoff_coefficient: 1.5
+  max_interval_seconds: 30.0
+  timeout_seconds: 3600.0
+
+post_retry:
+  initial_interval_seconds: 1.0
+  backoff_coefficient: 2.0
+  max_interval_seconds: 30.0
+  timeout_seconds: 3600.0
+
+inline:
+  server_default_timeout_seconds: 60.0
+  response_grace_seconds: 10.0
+
+retry_policy_default:
+  initial_interval_seconds: 30
+  maximum_attempts: 3
+  maximum_interval_seconds: 900
+  backoff_coefficient: 1.5
+
+actions:
+  emit_log: "emit_log"
+  request_user_input: "request_user_input"
+  mock_call: "mock_call"
+  eval_observed_step: "eval_observed_step"
+  eval_read_trace: "eval_read_trace"
+  agent_db_execute_sql: "agent_db_execute_sql"
+  agent_db_describe_dataset: "agent_db_describe_dataset"
+  agent_db_create_dataset: "agent_db_create_dataset"
+  agent_db_drop_dataset: "agent_db_drop_dataset"
+
+user_input:
+  post_action_resume_script: "resume_script"
+  post_action_run_code_executor_workflow: "run_code_executor_workflow"
+  workflow_params_key: "_user_input"
+  awaiting_user_input_key: "_awaiting_user_input"
+
+logging:
+  emit_id_prefix: "emit_"
+  default_level: "info"
+  level_severity:
+    debug: 10
+    info: 20
+    error: 40
+  non_loggable_actions: ["emit_log", "eval_observed_step", "eval_read_trace", "mock_call"]
+
+checkpoint:
+  dir: ".agent/checkpoints"
+  file_prefix: ".zamp_checkpoint_"
+
+db:
+  default_page_size: 10000
+  id_column: "id"
+  api_host_default_execution_mode: "INLINE"

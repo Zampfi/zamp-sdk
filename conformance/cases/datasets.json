@@ -1,0 +1,793 @@
+{
+ "about": "Conformance cases shared by the Python and the Go SDK; format in ../README.md. Runners: python/conformance/conformance_test.py and go/conformance/conformance_test.go.",
+ "cases": [
+  {
+   "name": "execute_runs_inline_with_its_binds",
+   "call": {
+    "kind": "db_execute",
+    "expected_rows": 1,
+    "max_result_rows": 10,
+    "go": {
+     "sql": "SELECT id FROM invoices WHERE status = $1::VARCHAR AND amount > $2::INTEGER",
+     "args": [
+      "PENDING",
+      100
+     ]
+    },
+    "py": {
+     "text": "SELECT id FROM invoices WHERE status = :s AND amount > :a",
+     "binds": {
+      "s": "PENDING",
+      "a": 100
+     }
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d1",
+      "status": "COMPLETED",
+      "result": {
+       "results": [
+        {
+         "rows": [
+          {
+           "id": 7
+          }
+         ],
+         "row_count": 1
+        }
+       ]
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "agent_db_execute_sql",
+       "params": {
+        "statements": [
+         {
+          "sql": "SELECT id FROM invoices WHERE status = $1::VARCHAR AND amount > $2::INTEGER",
+          "args": [
+           "PENDING",
+           100
+          ],
+          "expected_rows": 1
+         }
+        ],
+        "max_result_rows": 10
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": [
+     {
+      "id": 7
+     }
+    ]
+   }
+  },
+  {
+   "name": "execute_durable_when_asked",
+   "call": {
+    "kind": "db_execute",
+    "mode": "DURABLE",
+    "go": {
+     "sql": "SELECT 1",
+     "args": []
+    },
+    "py": {
+     "text": "SELECT 1",
+     "binds": {}
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d2",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "d2",
+      "status": "COMPLETED",
+      "result": {
+       "results": []
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "agent_db_execute_sql",
+       "params": {
+        "statements": [
+         {
+          "sql": "SELECT 1"
+         }
+        ]
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       }
+      }
+     },
+     {
+      "method": "GET",
+      "path": "/actions/d2"
+     }
+    ],
+    "result": []
+   }
+  },
+  {
+   "name": "success_false_is_an_agent_db_error_with_its_sqlstate",
+   "call": {
+    "kind": "db_execute",
+    "go": {
+     "sql": "INSERT INTO t VALUES (1)",
+     "args": []
+    },
+    "py": {
+     "text": "INSERT INTO t VALUES (1)",
+     "binds": {}
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d3",
+      "status": "COMPLETED",
+      "result": {
+       "success": false,
+       "error": "statement 0 failed [sqlstate=23505]: duplicate key value"
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "error": "statement 0 failed [sqlstate=23505]: duplicate key value [sqlstate=23505] [statement 0]"
+   }
+  },
+  {
+   "name": "success_false_without_an_error_names_the_action",
+   "call": {
+    "kind": "db_execute",
+    "go": {
+     "sql": "SELECT 1",
+     "args": []
+    },
+    "py": {
+     "text": "SELECT 1",
+     "binds": {}
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d4",
+      "status": "COMPLETED",
+      "result": {
+       "success": false,
+       "error": ""
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "error": "agent_db_execute_sql failed"
+   }
+  },
+  {
+   "name": "a_terminal_status_is_parsed_into_the_agent_db_error",
+   "call": {
+    "kind": "db_execute",
+    "mode": "DURABLE",
+    "go": {
+     "sql": "SELECT 1",
+     "args": []
+    },
+    "py": {
+     "text": "SELECT 1",
+     "binds": {}
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d5",
+      "status": "RUNNING"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "d5",
+      "status": "TERMINATED",
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "error": "no reason given"
+   }
+  },
+  {
+   "name": "an_http_error_is_an_agent_db_error",
+   "call": {
+    "kind": "db_drop",
+    "name": "t"
+   },
+   "responses": [
+    {
+     "status": 403,
+     "body": {
+      "message": "statement_index=2 sqlstate: 42501 denied"
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "agent_db_drop_dataset",
+       "params": {
+        "table_name": "t"
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "error": "HTTP 403 from {base}/actions: statement_index=2 sqlstate: 42501 denied [sqlstate=42501] [statement 2]"
+   }
+  },
+  {
+   "name": "transaction_ships_every_statement_in_one_call",
+   "call": {
+    "kind": "db_transaction",
+    "max_result_rows": 5,
+    "statements": [
+     {
+      "go": {
+       "sql": "UPDATE t SET x = $1::INTEGER",
+       "args": [
+        1
+       ]
+      },
+      "py": {
+       "text": "UPDATE t SET x = :x",
+       "binds": {
+        "x": 1
+       }
+      },
+      "expected_rows": 1
+     },
+     {
+      "go": {
+       "sql": "SELECT count(*) AS n FROM t",
+       "args": []
+      },
+      "py": {
+       "text": "SELECT count(*) AS n FROM t",
+       "binds": {}
+      }
+     }
+    ]
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d6",
+      "status": "COMPLETED",
+      "result": {
+       "results": [
+        {
+         "rows": [],
+         "row_count": 1
+        },
+        {
+         "rows": [
+          {
+           "n": 2
+          }
+         ],
+         "row_count": 1
+        }
+       ]
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "agent_db_execute_sql",
+       "params": {
+        "statements": [
+         {
+          "sql": "UPDATE t SET x = $1::INTEGER",
+          "args": [
+           1
+          ],
+          "expected_rows": 1
+         },
+         {
+          "sql": "SELECT count(*) AS n FROM t"
+         }
+        ],
+        "max_result_rows": 5
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": [
+     {
+      "rows": [],
+      "row_count": 1
+     },
+     {
+      "rows": [
+       {
+        "n": 2
+       }
+      ],
+      "row_count": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "table_describes_one_dataset",
+   "call": {
+    "kind": "db_table",
+    "name": "invoices"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d7",
+      "status": "COMPLETED",
+      "result": {
+       "datasets": [
+        {
+         "name": "invoices",
+         "table_name": "invoices",
+         "columns": [
+          {
+           "name": "id",
+           "type": "integer",
+           "nullable": false
+          },
+          {
+           "name": "status",
+           "type": "character varying",
+           "nullable": true,
+           "length": 20
+          }
+         ],
+         "primary_key": [
+          "id"
+         ]
+        }
+       ]
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "agent_db_describe_dataset",
+       "params": {
+        "table_names": [
+         "invoices"
+        ]
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": {
+     "name": "invoices",
+     "columns": [
+      "id",
+      "status"
+     ],
+     "primary_key": [
+      "id"
+     ]
+    }
+   }
+  },
+  {
+   "name": "table_not_found",
+   "call": {
+    "kind": "db_table",
+    "name": "nope"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d8",
+      "status": "COMPLETED",
+      "result": {
+       "datasets": []
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "error": "dataset 'nope' was not found, or you have no access to it."
+   }
+  },
+  {
+   "name": "create_sends_the_ddl_and_describes_back",
+   "call": {
+    "kind": "db_create",
+    "if_exists": "skip",
+    "go": {
+     "sql": "\nCREATE TABLE notes (\n\tbody TEXT\n)\n\n",
+     "name": "notes"
+    },
+    "py": {
+     "name": "notes",
+     "columns": [
+      {
+       "name": "body",
+       "type": "Text"
+      }
+     ]
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d9",
+      "status": "COMPLETED",
+      "result": {
+       "success": true
+      },
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "d10",
+      "status": "COMPLETED",
+      "result": {
+       "datasets": [
+        {
+         "name": "notes",
+         "table_name": "notes",
+         "columns": [
+          {
+           "name": "id",
+           "type": "bigint",
+           "nullable": false
+          },
+          {
+           "name": "body",
+           "type": "text",
+           "nullable": true
+          }
+         ],
+         "primary_key": [
+          "id"
+         ]
+        }
+       ]
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "agent_db_create_dataset",
+       "params": {
+        "create_sql": "CREATE TABLE notes (\n\tbody TEXT\n)",
+        "if_exists": "skip"
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "agent_db_describe_dataset",
+       "params": {
+        "table_names": [
+         "notes"
+        ]
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": {
+     "name": "notes",
+     "columns": [
+      "id",
+      "body"
+     ],
+     "primary_key": [
+      "id"
+     ]
+    }
+   }
+  },
+  {
+   "name": "stream_pages_until_a_short_page",
+   "call": {
+    "kind": "db_stream",
+    "page_size": 2,
+    "go": {
+     "sql": "SELECT id, v FROM items",
+     "args": []
+    },
+    "py": {
+     "name": "items",
+     "columns": [
+      {
+       "name": "id",
+       "type": "Integer",
+       "primary_key": true,
+       "nullable": false
+      },
+      {
+       "name": "v",
+       "type": "Text"
+      }
+     ]
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d11",
+      "status": "COMPLETED",
+      "result": {
+       "results": [
+        {
+         "rows": [
+          {
+           "id": 1,
+           "v": "a"
+          },
+          {
+           "id": 2,
+           "v": "b"
+          }
+         ]
+        }
+       ]
+      },
+      "error": null
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "id": "d12",
+      "status": "COMPLETED",
+      "result": {
+       "results": [
+        {
+         "rows": [
+          {
+           "id": 3,
+           "v": "c"
+          }
+         ]
+        }
+       ]
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "agent_db_execute_sql",
+       "params": {
+        "statements": "<any>",
+        "max_result_rows": 2
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     },
+     {
+      "method": "POST",
+      "path": "/actions",
+      "body": {
+       "action_name": "agent_db_execute_sql",
+       "params": {
+        "statements": "<any>",
+        "max_result_rows": 2
+       },
+       "is_external_action": true,
+       "retry_policy": {
+        "initial_interval": "PT30S",
+        "maximum_attempts": 3,
+        "maximum_interval": "PT15M",
+        "backoff_coefficient": 1.5
+       },
+       "execution_mode": "INLINE"
+      }
+     }
+    ],
+    "result": [
+     [
+      {
+       "id": 1,
+       "v": "a"
+      },
+      {
+       "id": 2,
+       "v": "b"
+      }
+     ],
+     [
+      {
+       "id": 3,
+       "v": "c"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "name": "stream_refuses_to_page_past_a_null_key",
+   "call": {
+    "kind": "db_stream",
+    "page_size": 1,
+    "go": {
+     "sql": "SELECT id FROM items",
+     "args": []
+    },
+    "py": {
+     "name": "items",
+     "columns": [
+      {
+       "name": "id",
+       "type": "Integer",
+       "primary_key": true,
+       "nullable": false
+      }
+     ]
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "body": {
+      "id": "d13",
+      "status": "COMPLETED",
+      "result": {
+       "results": [
+        {
+         "rows": [
+          {
+           "id": null
+          }
+         ]
+        }
+       ]
+      },
+      "error": null
+     }
+    }
+   ],
+   "expect": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/actions"
+     }
+    ],
+    "error": "stream() cannot page past a NULL 'id'. Page on a NOT NULL unique column via key='<column>'."
+   }
+  }
+ ]
+}
